@@ -459,31 +459,45 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
         mat_cont_blue = make_mat("Mat_Container_Blue", "#1d4ed8", roughness=0.55, metallic=0.42, noise_bump=0.20)
         mat_jam = make_mat("Mat_Haavk_Jammer", "#a855f7", roughness=0.3, metallic=0.5, emission=3.5)
 
-        # 12 Space City Buildings + Rooftop Parapets & Glowing Tactical Window Bands
+        mat_trim2f = make_mat("Mat_2F_CyanTrim", "#38bdf8", roughness=0.2, emission=3.5)
+
+        def add_staircase_bl(name_prefix, x1, y1, z1, x2, y2, z2, width=2.4):
+            dx, dy, dz = x2 - x1, y2 - y1, z2 - z1
+            hlen = max(0.5, math.hypot(dx, dy))
+            steps = max(6, min(18, int(round(abs(dz) / 0.35))))
+            ang = math.atan2(dy, dx)
+            for s_i in range(steps):
+                frac = (s_i + 0.5) / steps
+                sx = x1 + dx * frac
+                sy = y1 + dy * frac
+                sz = z1 + dz * frac
+                add_box(f"{name_prefix}_St_{s_i}", (sx, sy, sz), (hlen / steps * 1.08, width, abs(dz) / steps * 0.9), mat_steel, col, rot=(0, 0, ang))
+
+        # 12 Open-Cutaway Multi-Story Buildings (1F Pillars & Low Walls + 2F Mezzanine Decks + 3D Stepped Staircases!)
         for idx, pts in enumerate(map_data.get("buildings", [])):
             if len(pts) < 3:
                 continue
-            mesh = bpy.data.meshes.new(f"BldgMesh_{idx:02d}")
-            h = 21.0 if idx in (1, 8) else (16.5 if idx == 0 else 11.5)
             verts_b = [map_xy_to_blender(p[0], p[1], 0.0, px_per_m) for p in pts]
-            verts_t = [map_xy_to_blender(p[0], p[1], h, px_per_m) for p in pts]
-            n = len(pts)
-            faces = [list(range(n)), list(range(n, 2 * n))] + [
-                [i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)
-            ]
-            mesh.from_pydata(verts_b + verts_t, [], faces)
-            mesh.update()
-            obj = bpy.data.objects.new(f"SpaceCity_Bldg_{idx:02d}", mesh)
-            obj.data.materials.append(mat_core if idx in (0, 1, 2, 5, 7, 8) else mat_bldg)
-            col.objects.link(obj)
+            cx = sum(v[0] for v in verts_b) / len(verts_b)
+            cy = sum(v[1] for v in verts_b) / len(verts_b)
+            bw = max(8.0, max(v[0] for v in verts_b) - min(v[0] for v in verts_b))
+            bh = max(8.0, max(v[1] for v in verts_b) - min(v[1] for v in verts_b))
+            h2f = 6.0 if idx == 0 else 4.5
+            roof_h = 16.0 if idx == 8 else (11.2 if idx == 0 else 9.2)
 
-            # Rooftop HVAC & glowing tactical floor strip
-            cx = sum(v[0] for v in verts_b) / n
-            cy = sum(v[1] for v in verts_b) / n
-            bw = max(v[0] for v in verts_b) - min(v[0] for v in verts_b)
-            bh = max(v[1] for v in verts_b) - min(v[1] for v in verts_b)
-            add_box(f"BldgBand_{idx:02d}", (cx, cy, h * 0.58), (bw * 0.96, bh * 0.96, 1.1), mat_glass, col)
-            add_box(f"BldgHVAC_{idx:02d}", (cx + bw * 0.15, cy, h + 0.8), (min(4.2, bw * 0.28), min(3.2, bh * 0.25), 1.6), mat_steel, col)
+            # 1F slab + corner/mid structural columns + waist-high cover walls
+            add_box(f"Bldg1F_Pad_{idx:02d}", (cx, cy, 0.1), (bw, bh, 0.2), mat_bldg, col)
+            for ox, oy in [(-0.47, -0.47), (0, -0.47), (0.47, -0.47), (-0.47, 0.47), (0, 0.47), (0.47, 0.47), (-0.47, 0), (0.47, 0)]:
+                add_box(f"BldgCol_{idx:02d}_{ox}_{oy}", (cx + bw * ox, cy + bh * oy, roof_h * 0.5), (0.65, 0.65, roof_h), mat_steel, col)
+            for wx_o, wy_o, sw, sh in [(-0.32, -0.48, bw * 0.32, 0.35), (0.32, -0.48, bw * 0.32, 0.35), (-0.32, 0.48, bw * 0.32, 0.35), (0.32, 0.48, bw * 0.32, 0.35)]:
+                add_box(f"BldgLowWall_{idx:02d}_{wx_o}_{wy_o}", (cx + bw * wx_o, cy + bh * wy_o, 0.75), (sw, sh, 1.35), mat_core, col)
+
+            # 2F Cutaway Mezzanine Deck + Cyan Rim + 1F->2F Stepped Staircase
+            cy2 = cy + bh * 0.08
+            add_box(f"Bldg2F_Deck_{idx:02d}", (cx, cy2, h2f - 0.22), (bw * 0.86, bh * 0.72, 0.44), mat_core, col)
+            add_box(f"Bldg2F_Rim_{idx:02d}", (cx, cy2 - bh * 0.36, h2f), (bw * 0.86, 0.14, 0.16), mat_trim2f, col)
+            add_box(f"Bldg2F_Rail_{idx:02d}", (cx, cy2 - bh * 0.36, h2f + 0.55), (bw * 0.86, 0.10, 1.05), mat_glass, col)
+            add_staircase_bl(f"BldgStair_{idx:02d}", cx + bw * 0.32, cy - bh * 0.42, 0.15, cx + bw * 0.32, cy2 - bh * 0.32, h2f, 2.3)
 
         lms = map_data.get("landmarks", {})
 
@@ -855,6 +869,13 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
 
     roster_map = {ag["id"]: ag for ag in replay["roster"]}
     rigs = {ag["id"]: build_articulated_operator_rig(ag, models_dir, stage_col) for ag in replay["roster"]}
+    npc_rigs = {
+        n["id"]: build_articulated_operator_rig(
+            {"id": n["id"], "operator": n.get("name", "哈夫克卫兵"), "color": "#c084fc"},
+            models_dir, stage_col
+        )
+        for n in replay.get("npc_roster", [])
+    }
     state_history = {ag["id"]: [] for ag in replay["roster"]}
     frames = replay["frames"]
 
@@ -1011,6 +1032,25 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     target_pos = (wx, wy, (pz if alive else 0.0) + 1.58)
                     target_yaw = -float(a0["yaw"])
                     target_firing = firing
+
+            # Animate 14 Haavk Guard Squad PvE AI Soldiers across 1F, 2F & 4F
+            m1_npc = {n["id"]: n for n in (f1.get("npcs") or []) if isinstance(n, dict)}
+            for n0 in (f0.get("npcs") or []):
+                if not isinstance(n0, dict):
+                    continue
+                nrig = npc_rigs.get(n0["id"])
+                if not nrig:
+                    continue
+                n1 = m1_npc.get(n0["id"], n0)
+                nalive = n0.get("alive", True)
+                npx = n0["x"] + (n1["x"] - n0["x"]) * alpha
+                npy = n0["y"] + (n1["y"] - n0["y"]) * alpha
+                npz = float(n0.get("z", 0.0))
+                nwx, nwy, nwz = map_xy_to_blender(npx, npy, npz if nalive else -48.0, px_per_m)
+                nrig["root"].location = (nwx, nwy, nwz)
+                nrig["root"].rotation_euler = (0.0, 0.0, -float(n0.get("yaw", 0.0)) - math.pi / 2.0)
+                nrig["root"].keyframe_insert(data_path="location", frame=f)
+                nrig["root"].keyframe_insert(data_path="rotation_euler", frame=f)
 
             # Boss Desmoulins + Shielded Battle Tanks + M700 Red Sniper Laser
             boss_st = f0.get("boss") or {}

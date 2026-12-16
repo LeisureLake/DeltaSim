@@ -22,15 +22,68 @@ sys.path.insert(0, SIM_DIR)
 from llm_brain import decide_action, find_gemini_cli, load_dotenv
 
 
-ELEVATION_MAP = {
-    "poi_ceo": (12.0, "4F总裁高台"),
-    "poi_ctrl_in": (6.0, "2F中控露台"),
-    "bridge_camp": (4.5, "大桥集装箱顶"),
-    "poi_blue": (3.5, "蓝室二层走廊"),
-    "poi_centrifuge": (3.5, "离心二层平台"),
-    "extract_rocket": (3.0, "火箭发射台"),
-    "ascension_terminal": (2.5, "火箭下层终端"),
+ELEVATION_ZONES = [
+    # (landmark_key, peak_z_m, inner_flat_r_px, stair_outer_r_px, floor_label)
+    ("poi_ceo", 12.0, 52.0, 82.0, "4F总裁连廊"),
+    ("poi_ctrl_in", 6.0, 52.0, 82.0, "2F中控露台"),
+    ("bridge_camp", 4.5, 52.0, 78.0, "2F大桥集装箱顶"),
+    ("poi_blue", 4.5, 52.0, 78.0, "2F蓝室二楼"),
+    ("poi_centrifuge", 4.5, 52.0, 78.0, "2F离心二楼"),
+    ("extract_rocket", 3.0, 52.0, 78.0, "火箭发射台"),
+    ("ascension_terminal", 2.5, 52.0, 74.0, "发射台下层终端"),
+]
+
+HAAVK_NPC_SPECS = [
+    {"id": "hv_ctrl_2f",   "name": "哈夫克二楼狙击手", "role": "sniper",  "lm": "poi_ctrl_in",      "ox":  16.0, "oy":  10.0, "z": 6.0,  "fl": "2F中控露台", "hp": 110.0},
+    {"id": "hv_ctrl_1f",   "name": "哈夫克中控卫兵",   "role": "trooper", "lm": "poi_ctrl_bridge",  "ox": -18.0, "oy": -22.0, "z": 0.0,  "fl": "1F中控大厅", "hp": 100.0},
+    {"id": "hv_ceo_4f",    "name": "哈夫克总裁机枪兵", "role": "heavy",   "lm": "poi_ceo",          "ox":  14.0, "oy": -12.0, "z": 12.0, "fl": "4F总裁连廊", "hp": 165.0},
+    {"id": "hv_garden_1f", "name": "哈夫克亲卫盾兵",   "role": "shield",  "lm": "poi_garden",       "ox": -18.0, "oy": -14.0, "z": 0.0,  "fl": "1F核心花园", "hp": 150.0},
+    {"id": "hv_blue_1f",   "name": "哈夫克蓝室盾兵",   "role": "shield",  "lm": "switch_blue",      "ox":  -8.0, "oy":  12.0, "z": 0.0,  "fl": "1F蓝室闸口", "hp": 145.0},
+    {"id": "hv_blue_2f",   "name": "哈夫克蓝室二楼兵", "role": "trooper", "lm": "poi_blue",         "ox":  12.0, "oy": -10.0, "z": 4.5,  "fl": "2F蓝室二楼", "hp": 105.0},
+    {"id": "hv_cent_2f",   "name": "哈夫克离心机枪兵", "role": "heavy",   "lm": "poi_centrifuge",   "ox": -12.0, "oy":  10.0, "z": 4.5,  "fl": "2F离心二楼", "hp": 160.0},
+    {"id": "hv_black_1f",  "name": "哈夫克黑室特遣兵", "role": "trooper", "lm": "poi_black",        "ox":  14.0, "oy":  14.0, "z": 0.0,  "fl": "1F黑室机房", "hp": 110.0},
+    {"id": "hv_buoy_2f",   "name": "哈夫克浮力二楼狙", "role": "sniper",  "lm": "poi_buoyancy",     "ox": -14.0, "oy":  12.0, "z": 4.5,  "fl": "2F浮力栈道", "hp": 105.0},
+    {"id": "hv_dorm_2f",   "name": "哈夫克宿舍哨兵",   "role": "trooper", "lm": "spawn_dorm",       "ox":  32.0, "oy":  28.0, "z": 4.5,  "fl": "2F宿舍阳台", "hp": 95.0},
+    {"id": "hv_work_1f",   "name": "哈夫克试车间卫兵", "role": "trooper", "lm": "extract_dropbag",  "ox": -20.0, "oy": -18.0, "z": 0.0,  "fl": "1F试车间",   "hp": 105.0},
+    {"id": "hv_bridge_2f", "name": "哈夫克大桥火箭兵", "role": "heavy",   "lm": "ascension_take",   "ox":  14.0, "oy":  36.0, "z": 1.5,  "fl": "跨海大桥面", "hp": 145.0},
+]
+
+
+COMBAT_ELEV_MAP = {
+    "poi_ceo": 12.0, "poi_ctrl_in": 6.0, "bridge_camp": 4.5,
+    "poi_blue": 3.5, "poi_centrifuge": 3.5, "extract_rocket": 3.0, "ascension_terminal": 2.5,
 }
+
+def compute_combat_elevation(px, py, landmarks):
+    for lm_k, zm in COMBAT_ELEV_MAP.items():
+        lm_pt = landmarks.get(lm_k)
+        if lm_pt and math.hypot(px - lm_pt["x"], py - lm_pt["y"]) < 52:
+            return zm
+    return 0.0
+
+def compute_smooth_elevation(px, py, landmarks):
+    """Computes continuous 3D elevation `z_m` including smooth stair ramps between 1F, 2F (+4.5/+6m), Bridge (+1.4/+4.5m) & 4F (+12m)."""
+    best_z = 0.0
+    best_label = "1F地面"
+    if 525.0 <= px <= 655.0 and 1105.0 <= py <= 1305.0:
+        best_z = 1.4
+        best_label = "跨海大桥桥面"
+    for lm_k, peak_z, r_in, r_out, flab in ELEVATION_ZONES:
+        lm_pt = landmarks.get(lm_k)
+        if not lm_pt:
+            continue
+        d = math.hypot(px - lm_pt["x"], py - lm_pt["y"])
+        if d <= r_in:
+            if peak_z > best_z:
+                best_z = peak_z
+                best_label = flab
+        elif d <= r_out:
+            frac = 1.0 - (d - r_in) / max(1.0, (r_out - r_in))
+            ramp_z = round(peak_z * frac, 2)
+            if ramp_z > best_z:
+                best_z = ramp_z
+                best_label = f"楼梯->{flab}" if frac < 0.85 else flab
+    return round(best_z, 2), best_label
 
 
 SPAWN_ASSIGNMENT_7GEMINI = {
@@ -205,6 +258,7 @@ def compute_drama_score(replay):
 def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_path=None):
     load_dotenv(ROOT_DIR)
     rng = random.Random(seed)
+    npc_rng = random.Random(seed + 999)
     data_path = os.path.join(ROOT_DIR, "data", "space_city_map_data.json")
     data = json.load(open(data_path, encoding="utf-8"))
     nav = SpaceCityNavGrid(data)
@@ -287,6 +341,28 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
         "tracers": [],
         "skills": [],
         "cement_covers": [],
+        "npcs": [
+            {
+                "id": sp["id"],
+                "name": sp["name"],
+                "role": sp["role"],
+                "home_x": float(landmarks[sp["lm"]]["x"] + sp["ox"]),
+                "home_y": float(landmarks[sp["lm"]]["y"] + sp["oy"]),
+                "x": float(landmarks[sp["lm"]]["x"] + sp["ox"]),
+                "y": float(landmarks[sp["lm"]]["y"] + sp["oy"]),
+                "z_m": float(sp["z"]),
+                "fl": sp["fl"],
+                "yaw": (i * 1.1) % 6.28,
+                "hp": float(sp["hp"]),
+                "max_hp": float(sp["hp"]),
+                "alive": True,
+                "firing_until": 0.0,
+                "cd": 2.0 + (i % 4),
+                "phase": float(i) * 0.9,
+            }
+            for i, sp in enumerate(HAAVK_NPC_SPECS)
+            if sp["lm"] in landmarks
+        ],
         "mandel": {
             "state": "locked",
             "landmark_id": mandel_sp,
@@ -501,15 +577,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     ag["y"] += dy / d * speed
                     ag["yaw"] = math.atan2(dy, dx)
 
-            # Update 2.5D Elevation `z_m` based on current occupied landmark
-            ag["z_m"] = 0.0
-            ag["floor_label"] = "1F地面"
-            for lm_k, (zm, flab) in ELEVATION_MAP.items():
-                lm_pt = landmarks.get(lm_k)
-                if lm_pt and math.hypot(ag["x"] - lm_pt["x"], ag["y"] - lm_pt["y"]) < 52:
-                    ag["z_m"] = zm
-                    ag["floor_label"] = flab
-                    break
+            # Update continuous multi-floor Elevation `z_m` (1F / Stair Ramp / 2F +4.5m & +6.0m / 4F +12.0m)
+            ag["z_m"], ag["floor_label"] = compute_smooth_elevation(ag["x"], ag["y"], landmarks)
+            ag["combat_z"] = compute_combat_elevation(ag["x"], ag["y"], landmarks)
 
             # Landmark Objective Execution
             tgt = landmarks.get(ag["target_landmark"])
@@ -618,7 +688,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     if rng.random() < 0.16:
                         sniper_dmg = 22.0 if ag["helmet_tier"] >= 6 else 29.0
                         ag["hp"] -= sniper_dmg
-                        world["tracers"].append({"x1": round(boss["x"], 1), "y1": round(boss["y"], 1), "x2": round(ag["x"], 1), "y2": round(ag["y"], 1), "c": "#ef4444"})
+                        world["tracers"].append({"x1": round(boss["x"], 1), "y1": round(boss["y"], 1), "z1": 0.0, "x2": round(ag["x"], 1), "y2": round(ag["y"], 1), "z2": round(ag["z_m"], 1), "c": "#ef4444"})
                         if not ag["explosive_skill"]:
                             esc = landmarks["poi_buoyancy"]
                             ag["path"] = nav.astar(ag["x"], ag["y"], esc["x"], esc["y"])
@@ -631,13 +701,13 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             ag["firing_until"] = t + 2.5
                             sk_map = {"威龙": "vyron_bomb", "露娜": "luna_volt", "红狼": "dwolf_cannon", "乌鲁鲁": "uluru_missile"}
                             world["skills"].append({"k": sk_map.get(ag["operator"], "vyron_bomb"), "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(alive_tanks[0]["x"],1), "y2": round(alive_tanks[0]["y"],1), "end_t": t + 6.0})
-                            world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "x2": round(alive_tanks[0]["x"], 1), "y2": round(alive_tanks[0]["y"], 1), "c": ag["color"]})
+                            world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(alive_tanks[0]["x"], 1), "y2": round(alive_tanks[0]["y"], 1), "z2": 0.0, "c": ag["color"]})
                             if alive_tanks[0]["hp"] <= 0:
                                 alive_tanks[0]["alive"] = False
                                 log_ev("boss_tank", f"{ag['display_name']}({ag['operator']}) 释放【{skill_tag}】炸毁德穆兰无敌遥控战车！", ag["id"], 89)
                     else:
                         boss["hp"] -= 78.0
-                        world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "x2": round(boss["x"], 1), "y2": round(boss["y"], 1), "c": ag["color"]})
+                        world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(boss["x"], 1), "y2": round(boss["y"], 1), "z2": 0.0, "c": ag["color"]})
                         if boss["hp"] <= 0:
                             boss["alive"] = False
                             for drop in data["boss_desmoulins"]["drops"]:
@@ -669,14 +739,14 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
 
                         # Modifiers: Armor Tier + 2.5D High-Ground + Nox Silent Ambush + Uluru Cement Cover
                         armor_mult = 1.18 if other["armor_tier"] >= 6 else (1.0 if other["armor_tier"] == 5 else 0.85)
-                        elev_bonus = 1.20 if (ag["z_m"] - other["z_m"]) >= 3.0 else (0.86 if (other["z_m"] - ag["z_m"]) >= 3.0 else 1.0)
+                        elev_bonus = 1.20 if (ag.get("combat_z", 0) - other.get("combat_z", 0)) >= 3.0 else (0.86 if (other.get("combat_z", 0) - ag.get("combat_z", 0)) >= 3.0 else 1.0)
                         stealth_bonus = 1.26 if (ag["stealth_jam_skill"] and dist_m <= 22.0 and not other.get("scan_active")) else 1.0
                         cover_mitigation = 0.75 if other["cement_cover_until"] > t else 1.0
 
                         burst_dmg = (420.0 / max(180.0, ttk_ms)) * 22.5 / armor_mult * elev_bonus * stealth_bonus * cover_mitigation * rng.uniform(0.80, 1.22)
                         other["armor_dur"] = max(0.0, other["armor_dur"] - burst_dmg * 0.65)
                         other["hp"] -= burst_dmg * (0.72 if other["armor_dur"] > 0 else 1.14)
-                        world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "x2": round(other["x"], 1), "y2": round(other["y"], 1), "c": ag["color"]})
+                        world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(other["x"], 1), "y2": round(other["y"], 1), "z2": round(other["z_m"], 1), "c": ag["color"]})
 
                         # Sound propagation attraction based on each Gemini agent's `chase_gunshot_prob`
                         if not ag["stealth_jam_skill"]:
@@ -723,7 +793,101 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             log_ev("pvp_kill", f"{elev_tag}{ag['display_name']}({ag['operator']}) 用 {ag['weapon']['name']} 淘汰 {other['display_name']}({other['operator']})，舔包暴赚 +{looted_total:,}！", ag["id"], 98)
                         break
 
+        # Update 12 Haavk Guard Squad PvE AI Soldiers (patrols 1F & 2F floors, engages nearby operators, drops Haavk supplies)
+        if t >= 420.0 and not world.get("mid_npcs_spawned"):
+            world["mid_npcs_spawned"] = True
+            for n in world["npcs"]:
+                if not n["alive"] and n["id"] in ("hv_ctrl_1f", "hv_ceo_4f", "hv_bridge_2f", "hv_work_1f"):
+                    n["alive"] = True
+                    n["hp"] = n["max_hp"]
+            log_ev("pve_wave", "哈夫克集团增援小队乘索降抵达中控1F、总裁4F连廊与跨海大桥！", None, 72)
+
+        if asc["state"] in ("taken_bait", "defending") and not world.get("asc_npcs_spawned"):
+            world["asc_npcs_spawned"] = True
+            for k_idx, (ox, oy) in enumerate([(-16.0, -14.0), (18.0, 12.0)]):
+                if f"hv_asc_wave_{k_idx}" not in {n["id"] for n in world["npcs"]}:
+                    world["npcs"].append({
+                        "id": f"hv_asc_wave_{k_idx}",
+                        "name": "哈夫克飞升突击兵",
+                        "role": "heavy" if k_idx == 0 else "shield",
+                        "home_x": float(landmarks["extract_rocket"]["x"] + ox),
+                        "home_y": float(landmarks["extract_rocket"]["y"] + oy),
+                        "x": float(landmarks["extract_rocket"]["x"] + ox),
+                        "y": float(landmarks["extract_rocket"]["y"] + oy),
+                        "z_m": 3.0,
+                        "fl": "火箭发射台",
+                        "yaw": 1.57,
+                        "hp": 140.0,
+                        "max_hp": 140.0,
+                        "alive": True,
+                        "firing_until": 0.0,
+                        "cd": 2.0,
+                        "phase": float(k_idx) * 1.5,
+                    })
+
+        for npc in world["npcs"]:
+            if not npc["alive"]:
+                continue
+            npc["cd"] = max(0.0, npc["cd"] - dt)
+            # Local tactical patrol walk (~1.8 m/s slow guard patrol)
+            pat_ang = t * 0.28 + npc["phase"]
+            tx_n = npc["home_x"] + math.cos(pat_ang) * 14.0
+            ty_n = npc["home_y"] + math.sin(pat_ang) * 11.0
+            if npc["firing_until"] <= t:
+                ddx, ddy = tx_n - npc["x"], ty_n - npc["y"]
+                if math.hypot(ddx, ddy) > 1.2:
+                    npc["yaw"] = math.atan2(ddy, ddx)
+                npc["x"] += (tx_n - npc["x"]) * min(1.0, 0.45 * dt)
+                npc["y"] += (ty_n - npc["y"]) * min(1.0, 0.45 * dt)
+
+            # Check engagement with nearest visible operator
+            nearest_op = None
+            nearest_d = 1e9
+            for ag in active_agents:
+                dn = math.hypot(ag["x"] - npc["x"], ag["y"] - npc["y"])
+                if dn < 68.0 and dn < nearest_d and nav.los(npc["x"], npc["y"], ag["x"], ag["y"], world["smokes"]):
+                    nearest_d = dn
+                    nearest_op = ag
+            if nearest_op and npc["cd"] <= 0:
+                npc["cd"] = 4.5
+                npc["yaw"] = math.atan2(nearest_op["y"] - npc["y"], nearest_op["x"] - npc["x"])
+                npc["firing_until"] = t + 1.8
+                # Haavk guard fires warning/suppression burst; operator returns lethal fire!
+                world["tracers"].append({
+                    "x1": round(npc["x"], 1), "y1": round(npc["y"], 1), "z1": round(npc["z_m"], 1),
+                    "x2": round(nearest_op["x"], 1), "y2": round(nearest_op["y"], 1), "z2": round(nearest_op["z_m"], 1),
+                    "c": "#c084fc"
+                })
+                # Operator counter-fires at Haavk guard (shield guards take longer to clear)
+                shield_mit = 0.58 if npc["role"] == "shield" else 1.0
+                ret_dmg = npc_rng.uniform(46.0, 68.0) * shield_mit
+                npc["hp"] -= ret_dmg
+                nearest_op["firing_until"] = max(nearest_op["firing_until"], t + 1.6)
+                world["tracers"].append({
+                    "x1": round(nearest_op["x"], 1), "y1": round(nearest_op["y"], 1), "z1": round(nearest_op["z_m"], 1),
+                    "x2": round(npc["x"], 1), "y2": round(npc["y"], 1), "z2": round(npc["z_m"], 1),
+                    "c": nearest_op["color"]
+                })
+                if npc["hp"] <= 0:
+                    npc["alive"] = False
+                    npc["hp"] = 0.0
+                    nearest_op["pve_kills"] = nearest_op.get("pve_kills", 0) + 1
+                    log_ev("pve_kill", f"{nearest_op['display_name']}({nearest_op['operator']}) 清掉【{npc['fl']}·{npc['name']}】（枪声暴露位置）！", nearest_op["id"], 64)
+
         world["frames"].append({
+            "npcs": [
+                {
+                    "id": n["id"],
+                    "x": round(n["x"], 1),
+                    "y": round(n["y"], 1),
+                    "z": round(n["z_m"], 1),
+                    "yaw": round(n["yaw"], 2),
+                    "hp": round(n["hp"], 1),
+                    "alive": n["alive"],
+                    "firing": n["firing_until"] > t,
+                }
+                for n in world["npcs"]
+            ],
             "t": round(t, 1),
             "jam": world["jammer_active"],
             "mandel": {"st": mb["state"], "x": round(mb["x"], 1), "y": round(mb["y"], 1), "prog": round(mb["decode_prog"], 1), "req": mb["decode_req"], "steals": mb["steal_count"]},
@@ -795,6 +959,10 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "provider": provider,
             "duration_s": round(world["time"], 1),
         },
+        "npc_roster": [
+            {"id": n["id"], "name": n["name"], "role": n["role"], "fl": n["fl"], "z": n["z_m"], "max_hp": n["max_hp"]}
+            for n in world["npcs"]
+        ],
         "roster": [
             {
                 "id": a["id"],
