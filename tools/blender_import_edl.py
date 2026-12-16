@@ -437,7 +437,230 @@ def configure_world_lighting_and_post(scene, stage_col):
         print(f"[DeltaSim Blender v3.0] Compositor glare skipped cleanly on this Blender build: {exc}")
 
 
-def ensure_map_and_platforms(map_data, models_dir, base_map_img):
+
+REAL_ELEV_CACHE = {"loaded": False, "data": None, "active": False}
+
+
+def load_real_elevation_data(root_dir):
+    if REAL_ELEV_CACHE["loaded"]:
+        return REAL_ELEV_CACHE["data"]
+    REAL_ELEV_CACHE["loaded"] = True
+    p = os.path.join(root_dir, "data", "space_city_real_elevation.json")
+    if os.path.isfile(p):
+        try:
+            REAL_ELEV_CACHE["data"] = json.load(open(p, encoding="utf-8"))
+        except Exception as exc:
+            print(f"[DeltaSim v3.4] Warning: failed to parse {p}: {exc}")
+    return REAL_ELEV_CACHE["data"]
+
+
+def sample_real_ground_z(px, py):
+    ed = REAL_ELEV_CACHE.get("data")
+    if not ed or not REAL_ELEV_CACHE.get("active"):
+        return 0.0
+    gw, gh = int(ed.get("grid_w", 140)), int(ed.get("grid_h", 185))
+    cell = float(ed.get("grid_cell_px", 10.0))
+    grid = ed.get("ground_z_decimeters")
+    if not grid:
+        return 0.0
+    fx = max(0.0, min(gw - 1.001, float(px) / cell - 0.5))
+    fy = max(0.0, min(gh - 1.001, float(py) / cell - 0.5))
+    x0, y0 = int(fx), int(fy)
+    tx, ty = fx - x0, fy - y0
+    x1, y1 = min(gw - 1, x0 + 1), min(gh - 1, y0 + 1)
+    z00 = grid[y0][x0] * 0.1
+    z10 = grid[y0][x1] * 0.1
+    z01 = grid[y1][x0] * 0.1
+    z11 = grid[y1][x1] * 0.1
+    return (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
+
+
+def resolve_sim_z_on_map(px, py, sim_z):
+    if not REAL_ELEV_CACHE.get("active"):
+        return float(sim_z)
+    sz = float(sim_z)
+    if sz < -20.0:
+        return sz
+    base_z = sample_real_ground_z(px, py)
+    if float(py) > 1085.0 and float(px) < 710.0:
+        return base_z + max(0.0, sz - 1.4) * 0.78
+    blend = max(0.0, min(1.0, 1.0 - sz / 9.5))
+    return base_z * blend + sz
+
+
+MAP_KEYWORDS_BL = ("space_city", "spacecity", "map", "航天", "基地", "熟图", "场景", "hangtian", "umap")
+
+
+def discover_map_assets(models_dir):
+    exts = (".blend", ".glb", ".gltf", ".fbx", ".obj")
+    proxy_p = os.path.join(models_dir, "space_city_real_proxy.glb")
+    if not os.path.isfile(proxy_p):
+        proxy_p = None
+
+    map_sub = os.path.join(models_dir, "map")
+    if os.path.isdir(map_sub):
+        for fn in sorted(os.listdir(map_sub)):
+            low = fn.lower()
+            if os.path.splitext(low)[1] in exts and "real_proxy" not in low:
+                return os.path.join(map_sub, fn), proxy_p
+
+    if os.path.isdir(models_dir):
+        for fn in sorted(os.listdir(models_dir)):
+            full = os.path.join(models_dir, fn)
+            if not os.path.isfile(full):
+                continue
+            low = fn.lower()
+            if "real_proxy" in low:
+                continue
+            if os.path.splitext(low)[1] in exts and any(k in low for k in MAP_KEYWORDS_BL):
+                if not any(sk in low for kws in SKIN_KEYWORDS_BL.values() for sk in kws):
+                    return full, proxy_p
+    return None, proxy_p
+
+
+def import_and_align_highres_map(map_path, models_dir, stage_col, cli_args=None):
+    import numpy as np
+
+    ext = os.path.splitext(map_path)[1].lower()
+    before = set(bpy.data.objects)
+    if ext == ".blend":
+        with bpy.data.libraries.load(map_path, link=False) as (d_from, d_to):
+            d_to.objects = [name for name in d_from.objects if not name.startswith("Cam_")]
+        for o in d_to.objects:
+            if o is not None and o.type not in ("CAMERA",):
+                stage_col.objects.link(o)
+    elif ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=map_path)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=map_path)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=map_path)
+        else:
+            bpy.ops.import_scene.obj(filepath=map_path)
+
+    new_objs = [o for o in (set(bpy.data.objects) - before) if o.type != "CAMERA"]
+    map_root = bpy.data.objects.new("HighRes_SpaceCity_Root", None)
+    map_root["is_map_geometry"] = True
+    stage_col.objects.link(map_root)
+    for o in new_objs:
+        link_exclusively(o, stage_col)
+        o["is_map_geometry"] = True
+        if o.parent is None:
+            o.parent = map_root
+
+    bpy.context.view_layer.update()
+    cal_path = os.path.join(models_dir, "map_calibration.json")
+    cal = None
+    if os.path.isfile(cal_path):
+        try:
+            cal = json.load(open(cal_path, encoding="utf-8"))
+            if cal.get("source_file") != os.path.basename(map_path):
+                cal = None
+        except Exception:
+            cal = None
+
+    has_cli_override = cli_args and (
+        getattr(cli_args, "map_scale", 0.0) > 0.0
+        or getattr(cli_args, "map_offset", "") != ""
+        or getattr(cli_args, "map_rot_z", 0.0) != 0.0
+        or getattr(cli_args, "map_flip_y", False)
+    )
+
+    if cal and not has_cli_override:
+        sx, sy, sz = cal.get("scale", [1.0, 1.0, 1.0])
+        ox, oy, oz = cal.get("offset", [0.0, 0.0, 0.0])
+        rz = math.radians(float(cal.get("rot_z_deg", 0.0)))
+        map_root.scale = (sx, sy, sz)
+        map_root.rotation_euler = (0.0, 0.0, rz)
+        map_root.location = (ox, oy, oz)
+        print(f"[DeltaSim v3.4] Applied saved map_calibration.json for {os.path.basename(map_path)}: scale={map_root.scale[:]}, offset={map_root.location[:]}")
+        return map_root
+
+    pts = []
+    meshes = [o for o in new_objs if o.type == "MESH" and len(o.data.vertices) > 0]
+    per_m = max(4, 60000 // max(1, len(meshes)))
+    for m in meshes:
+        nv = len(m.data.vertices)
+        step = max(1, nv // per_m)
+        mw = m.matrix_world
+        for vi in range(0, nv, step):
+            wc = mw @ m.data.vertices[vi].co
+            if abs(wc.x) < 1e7 and abs(wc.y) < 1e7 and abs(wc.z) < 1e7:
+                pts.append((wc.x, wc.y, wc.z))
+
+    sx = sy = sz = 1.0
+    ox = oy = oz = 0.0
+    rz_deg = 0.0
+    mode_detected = "identity"
+
+    if len(pts) >= 50:
+        P = np.array(pts, dtype=np.float64)
+        xp5, xp95 = np.percentile(P[:, 0], [5, 95])
+        yp5, yp95 = np.percentile(P[:, 1], [5, 95])
+        zp15 = float(np.percentile(P[:, 2], 15))
+        x_span = max(1e-3, float(xp95 - xp5))
+        y_span = max(1e-3, float(yp95 - yp5))
+
+        if x_span > 12000.0:
+            mode_detected = "ue_centimeters"
+            s = 1.81 / 220.0
+            sx, sy, sz = s, -s, s
+            ox, oy, oz = -8.6364, 44.0909, 27.6848
+        elif 260.0 <= x_span <= 520.0 and -45.0 <= zp15 <= -22.0:
+            mode_detected = "ue_meters"
+            s = 1.81 / 2.2
+            sx, sy, sz = s, s, s
+            ox, oy, oz = -8.6364, 44.0909, 27.6848
+        else:
+            mode_detected = "community_blend_envelope_fit"
+            target_x_p5, target_x_p95 = -156.8, 169.8
+            target_y_p5, target_y_p95 = -147.2, 232.1
+            s = 0.5 * ((target_x_p95 - target_x_p5) / x_span + (target_y_p95 - target_y_p5) / y_span)
+            sx = sy = sz = float(s)
+            ox = float(0.5 * (target_x_p5 + target_x_p95) - 0.5 * (xp5 + xp95) * s)
+            oy = float(0.5 * (target_y_p5 + target_y_p95) - 0.5 * (yp5 + yp95) * s)
+            oz = float(-zp15 * s)
+
+    if has_cli_override:
+        if getattr(cli_args, "map_scale", 0.0) > 0.0:
+            ms = float(cli_args.map_scale)
+            sx = ms
+            sy = -ms if getattr(cli_args, "map_flip_y", False) else ms
+            sz = ms
+        elif getattr(cli_args, "map_flip_y", False):
+            sy = -abs(sy)
+        if getattr(cli_args, "map_rot_z", 0.0) != 0.0:
+            rz_deg = float(cli_args.map_rot_z)
+        if getattr(cli_args, "map_offset", ""):
+            parts = [float(x.strip()) for x in cli_args.map_offset.split(",")]
+            if len(parts) == 3:
+                ox, oy, oz = parts
+        mode_detected += "+cli_override"
+
+    map_root.scale = (sx, sy, sz)
+    map_root.rotation_euler = (0.0, 0.0, math.radians(rz_deg))
+    map_root.location = (ox, oy, oz)
+
+    saved_cal = {
+        "source_file": os.path.basename(map_path),
+        "detected_mode": mode_detected,
+        "scale": [round(sx, 7), round(sy, 7), round(sz, 7)],
+        "offset": [round(ox, 4), round(oy, 4), round(oz, 4)],
+        "rot_z_deg": round(rz_deg, 3),
+        "note": "Edit offset [x, y, z] (meters) or rot_z_deg here to fine-tune alignment without re-exporting EDL.",
+    }
+    try:
+        os.makedirs(models_dir, exist_ok=True)
+        with open(cal_path, "w", encoding="utf-8") as f:
+            json.dump(saved_cal, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+    print(f"[DeltaSim v3.4] Auto-aligned High-Res Map ({mode_detected}): scale={saved_cal['scale']}, offset={saved_cal['offset']} -> {cal_path}")
+    return map_root
+
+
+def ensure_map_and_platforms(map_data, models_dir, base_map_img, cli_args=None):
     existing_col = bpy.data.collections.get("SpaceCity_Stage")
     if existing_col:
         return existing_col, bpy.data.objects.get("Ascension_RocketRoot")
@@ -460,18 +683,32 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
     ocean.data.materials.append(mat_ocean)
     link_exclusively(ocean, col)
 
-    # Check external high-detail Space City GLB first!
-    map_dir = os.path.join(models_dir, "map")
-    ext_map = None
-    if os.path.isdir(map_dir):
-        for fn in sorted(os.listdir(map_dir)):
-            if os.path.splitext(fn.lower())[1] in (".glb", ".gltf", ".fbx", ".blend", ".obj"):
-                ext_map = os.path.join(map_dir, fn)
-                break
-    if ext_map and os.path.isfile(ext_map):
-        print(f"[DeltaSim Blender v3.3] Loading external Space City 3D map: {ext_map}")
-        import_and_normalize_external_skin(ext_map, "External_SpaceCity_Map", col, target_h=48.0)
-    else:
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    load_real_elevation_data(root_dir)
+    highres_map, proxy_glb = discover_map_assets(models_dir)
+    use_proxy_only = False
+
+    if highres_map and os.path.isfile(highres_map):
+        print(f"[DeltaSim Blender v3.4] Stage-2 High-Res Textured Map detected: {highres_map}")
+        REAL_ELEV_CACHE["active"] = True
+        import_and_align_highres_map(highres_map, models_dir, col, cli_args=cli_args)
+    elif proxy_glb and os.path.isfile(proxy_glb):
+        print(f"[DeltaSim Blender v3.4] Stage-1 Real 1:1 Architectural Proxy loaded: {proxy_glb}")
+        REAL_ELEV_CACHE["active"] = True
+        use_proxy_only = True
+        before_p = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=proxy_glb)
+        proxy_objs = list(set(bpy.data.objects) - before_p)
+        proxy_root = bpy.data.objects.new("RealProxy_SpaceCity_Root", None)
+        proxy_root["is_map_geometry"] = True
+        col.objects.link(proxy_root)
+        for po in proxy_objs:
+            link_exclusively(po, col)
+            po["is_map_geometry"] = True
+            if po.parent is None:
+                po.parent = proxy_root
+
+    if not (highres_map and os.path.isfile(highres_map)):
         # 1:1 Aerial-Textured Space City Terrain Ground
         mat_ground = make_ground_image_mat(base_map_img)
         bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, 0.0))
@@ -507,8 +744,8 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                 sz = z1 + dz * frac
                 add_box(f"{name_prefix}_St_{s_i}", (sx, sy, sz), (hlen / steps * 1.08, width, abs(dz) / steps * 0.9), mat_steel, col, rot=(0, 0, ang))
 
-        # 12 Open-Cutaway Multi-Story Buildings (1F Pillars & Low Walls + 2F Mezzanine Decks + 3D Stepped Staircases!)
-        for idx, pts in enumerate(map_data.get("buildings", [])):
+        # 12 Open-Cutaway Multi-Story Buildings (skipped automatically when real 1:1 Space City proxy is mounted!)
+        for idx, pts in ([] if use_proxy_only else list(enumerate(map_data.get("buildings", [])))):
             if len(pts) < 3:
                 continue
             verts_b = [map_xy_to_blender(p[0], p[1], 0.0, px_per_m) for p in pts]
@@ -536,7 +773,7 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
         lms = map_data.get("landmarks", {})
 
         # CEO 4F Elevated Skybridges (+12.0m connecting CEO Tower to Centrifuge, Blue, Buoyancy, Black)
-        if "poi_ceo" in lms:
+        if (not use_proxy_only) and "poi_ceo" in lms:
             cx, cy, _ = map_xy_to_blender(lms["poi_ceo"]["x"], lms["poi_ceo"]["y"], 0.0, px_per_m)
             add_box("CEO_4F_Deck", (cx, cy, 11.8), (16.5, 16.5, 0.55), mat_steel, col)
             for nb_key in ("poi_centrifuge", "poi_blue", "poi_buoyancy", "poi_black"):
@@ -550,7 +787,7 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                     add_box(f"SkybridgeRailR_{nb_key}", (mx + math.sin(ang) * 1.7, my - math.cos(ang) * 1.7, 12.45), (dist * 0.72, 0.15, 1.1), mat_glass, col, rot=(0, 0, ang))
 
         # Central Control 2F Overhanging Terrace (+6.0m) & Central Suspension Bridge
-        if "poi_ctrl_in" in lms:
+        if (not use_proxy_only) and "poi_ctrl_in" in lms:
             tx, ty, _ = map_xy_to_blender(lms["poi_ctrl_in"]["x"], lms["poi_ctrl_in"]["y"], 0.0, px_per_m)
             add_box("Ctrl_2F_Terrace", (tx, ty, 5.85), (22.0, 11.5, 0.45), mat_steel, col)
             add_box("Ctrl_2F_Parapet", (tx, ty - 5.5, 6.6), (22.0, 0.28, 1.1), mat_bldg, col)
@@ -558,7 +795,7 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                 add_cyl(f"Ctrl_2F_Pillar_{px_off}", (tx + px_off, ty - 4.8, 2.9), 0.35, 5.8, mat_steel, col)
 
         # Sea-Crossing Launch Bridge (Deck + Sea Piers + Guardrails + Overhead Trusses + +4.5m Ambush Containers)
-        if "ascension_take" in lms and "ascension_terminal" in lms:
+        if (not use_proxy_only) and "ascension_take" in lms and "ascension_terminal" in lms:
             b1x, b1y, _ = map_xy_to_blender(608.0, 1106.0, 0.0, px_per_m)
             b2x, b2y, _ = map_xy_to_blender(548.0, 1304.0, 0.0, px_per_m)
             bmx, bmy = (b1x + b2x) * 0.5, (b1y + b2y) * 0.5
@@ -575,19 +812,19 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                 add_cyl(f"LaunchBridge_Pier_{frac}", (px_i, py_i, -0.4), 1.4, 3.2, mat_bldg, col)
                 add_box(f"LaunchBridge_Portal_{frac}", (px_i, py_i, 7.2), (0.6, 15.6, 0.6), mat_steel, col, rot=(0, 0, bang))
 
-        # North Bridgehead Ambush Container Pair at (658, 1162)
-        nbcx, nbcy, _ = map_xy_to_blender(658.0, 1162.0, 0.0, px_per_m)
-        add_box("BridgeHead_ContainerA", (nbcx, nbcy, 2.25), (2.8, 6.4, 2.2), mat_cont_orange, col, rot=(0, 0, -1.18))
-        add_box("BridgeHead_ContainerTop", (nbcx, nbcy, 3.85), (2.8, 6.4, 1.3), mat_cont_blue, col, rot=(0, 0, -1.18))
+        if not use_proxy_only:
+            nbcx, nbcy, _ = map_xy_to_blender(658.0, 1162.0, 0.0, px_per_m)
+            add_box("BridgeHead_ContainerA", (nbcx, nbcy, 2.25), (2.8, 6.4, 2.2), mat_cont_orange, col, rot=(0, 0, -1.18))
+            add_box("BridgeHead_ContainerTop", (nbcx, nbcy, 3.85), (2.8, 6.4, 1.3), mat_cont_blue, col, rot=(0, 0, -1.18))
 
-        if "bridge_camp" in lms:
+        if (not use_proxy_only) and "bridge_camp" in lms:
             ccx, ccy, _ = map_xy_to_blender(lms["bridge_camp"]["x"], lms["bridge_camp"]["y"], 0.0, px_per_m)
             add_box("Bridge_Container_LowerA", (ccx, ccy, 2.65), (2.6, 6.2, 2.3), mat_cont_orange, col, rot=(0, 0, -1.18))
             add_box("Bridge_Container_LowerB", (ccx + 2.8, ccy - 1.2, 2.65), (2.6, 6.2, 2.3), mat_cont_blue, col, rot=(0, 0, -1.15))
             add_box("Bridge_Container_Top45m", (ccx + 0.4, ccy - 0.2, 4.15), (2.6, 6.2, 0.8), mat_cont_orange, col, rot=(0, 0, -1.18))
 
         # Blue Room & Centrifuge Interior Switch Platforms (+3.5m)
-        for sw_key in ("poi_blue", "poi_centrifuge"):
+        for sw_key in (() if use_proxy_only else ("poi_blue", "poi_centrifuge")):
             if sw_key in lms:
                 sx, sy, _ = map_xy_to_blender(lms[sw_key]["x"], lms[sw_key]["y"], 0.0, px_per_m)
                 add_box(f"Platform_{sw_key}", (sx, sy, 3.3), (11.0, 9.0, 0.4), mat_steel, col)
@@ -651,25 +888,27 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
     rocket_root = bpy.data.objects.get("Ascension_RocketRoot")
     lms = map_data.get("landmarks", {})
     if not rocket_root and "extract_rocket" in lms:
-        rx, ry, _ = map_xy_to_blender(lms["extract_rocket"]["x"], lms["extract_rocket"]["y"], 0.0, px_per_m)
+        rk_px, rk_py = lms["extract_rocket"]["x"], lms["extract_rocket"]["y"]
+        rk_base_z = resolve_sim_z_on_map(rk_px, rk_py, 3.0)
+        rx, ry, _ = map_xy_to_blender(rk_px, rk_py, 0.0, px_per_m)
         mat_pad = make_mat("Mat_LaunchPad", "#334155", roughness=0.7, metallic=0.35, noise_bump=0.2)
         mat_gantry = make_mat("Mat_GantryTruss", "#64748b", roughness=0.42, metallic=0.78)
         mat_rocket_white = make_mat("Mat_RocketHull", "#f1f5f9", roughness=0.28, metallic=0.45)
         mat_rocket_red = make_mat("Mat_RocketNose", "#dc2626", roughness=0.34, metallic=0.30)
         mat_plume = make_mat("Mat_RocketPlume", "#f97316", roughness=0.1, emission=24.0)
 
-        add_box("Rocket_LaunchPadBase", (rx, ry, 1.5), (22.0, 22.0, 3.0), mat_pad, col)
-        # Umbilical Steel Gantry Tower next to Rocket
-        gx, gy = rx + 6.2, ry + 2.5
-        for dx, dy in [(-1.6, -1.6), (1.6, -1.6), (-1.6, 1.6), (1.6, 1.6)]:
-            add_cyl(f"Gantry_Leg_{dx}_{dy}", (gx + dx, gy + dy, 19.0), 0.28, 34.0, mat_gantry, col)
-        for lv in range(6, 35, 6):
-            add_box(f"Gantry_Deck_{lv}", (gx, gy, float(lv)), (3.8, 3.8, 0.28), mat_gantry, col)
-        add_box("Gantry_UmbilicalArm", (rx + 3.1, ry + 1.2, 24.0), (5.6, 0.9, 0.8), mat_gantry, col)
+        if not REAL_ELEV_CACHE.get("active"):
+            add_box("Rocket_LaunchPadBase", (rx, ry, 1.5), (22.0, 22.0, 3.0), mat_pad, col)
+            gx, gy = rx + 6.2, ry + 2.5
+            for dx, dy in [(-1.6, -1.6), (1.6, -1.6), (-1.6, 1.6), (1.6, 1.6)]:
+                add_cyl(f"Gantry_Leg_{dx}_{dy}", (gx + dx, gy + dy, 19.0), 0.28, 34.0, mat_gantry, col)
+            for lv in range(6, 35, 6):
+                add_box(f"Gantry_Deck_{lv}", (gx, gy, float(lv)), (3.8, 3.8, 0.28), mat_gantry, col)
+            add_box("Gantry_UmbilicalArm", (rx + 3.1, ry + 1.2, 24.0), (5.6, 0.9, 0.8), mat_gantry, col)
 
         rocket_root = bpy.data.objects.new("Ascension_RocketRoot", None)
         col.objects.link(rocket_root)
-        rocket_root.location = (rx, ry, 3.0)
+        rocket_root.location = (rx, ry, rk_base_z)
 
         add_cyl("Rocket_CoreStage", (0, 0, 14.0), 2.3, 28.0, mat_rocket_white, col, vertices=24, parent=rocket_root)
         add_cone("Rocket_NoseFairing", (0, 0, 31.5), 2.3, 0.05, 7.0, mat_rocket_red, col, vertices=24, parent=rocket_root)
@@ -768,16 +1007,49 @@ SKIN_KEYWORDS_BL = {
 
 
 def find_external_skin_file(aid, models_dir):
-    op_dir = os.path.join(models_dir, "operators")
-    if not os.path.isdir(op_dir):
-        return None
     kws = SKIN_KEYWORDS_BL.get(aid, (aid.lower(),))
     exts = (".glb", ".gltf", ".fbx", ".blend", ".obj")
-    for fn in sorted(os.listdir(op_dir)):
-        low = fn.lower()
-        if os.path.splitext(low)[1] in exts and any(k in low for k in kws):
-            return os.path.join(op_dir, fn)
+    for search_dir in (os.path.join(models_dir, "operators"), models_dir):
+        if not os.path.isdir(search_dir):
+            continue
+        for fn in sorted(os.listdir(search_dir)):
+            full = os.path.join(search_dir, fn)
+            if not os.path.isfile(full):
+                continue
+            low = fn.lower()
+            if "real_proxy" in low:
+                continue
+            if os.path.splitext(low)[1] in exts and any(k in low for k in kws):
+                return full
     return None
+
+
+def animate_external_armature_fallback(rig, sim_t, moving, firing, frame):
+    arm = rig.get("armature")
+    if not arm or rig.get("actions"):
+        return
+    pb = getattr(arm, "pose", None)
+    if not pb:
+        return
+    bones = pb.bones
+
+    def find_b(cands):
+        for b in bones:
+            bn = b.name.lower()
+            if any(c in bn for c in cands):
+                return b
+        return None
+
+    swing = math.sin(sim_t * 9.2) * 0.45 if moving else 0.0
+    recoil = 0.14 * abs(math.sin(sim_t * 32.0)) if firing else 0.0
+    tl = find_b(("thigh_l", "leftupleg", "upleg_l", "左足"))
+    tr = find_b(("thigh_r", "rightupleg", "upleg_r", "右足"))
+    ar = find_b(("upperarm_r", "rightarm", "arm_r", "右腕"))
+    for b_obj, pitch in ((tl, swing), (tr, -swing), (ar, -0.55 + recoil if firing else -0.25)):
+        if b_obj:
+            b_obj.rotation_mode = "XYZ"
+            b_obj.rotation_euler = (pitch, 0.0, 0.0)
+            b_obj.keyframe_insert(data_path="rotation_euler", frame=frame)
 
 
 def import_and_normalize_external_skin(skin_path, root_name, stage_col, target_h=1.80):
@@ -1158,7 +1430,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
     configure_render_and_gpu(scene, args.engine, args.samples, args.res, fps)
 
     px_per_m = float(map_data.get("px_per_meter", 2.2))
-    stage_col, rocket_root = ensure_map_and_platforms(map_data, models_dir, base_map_img)
+    stage_col, rocket_root = ensure_map_and_platforms(map_data, models_dir, base_map_img, cli_args=args)
     vfx_pool = build_boss_and_vfx_pool(stage_col, models_dir)
     scene.timeline_markers.clear()
 
@@ -1187,12 +1459,10 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
     cursor_frame = 1
     shot_ranges = []
     lms = map_data.get("landmarks", {})
-    rocket_xy = map_xy_to_blender(
-        lms.get("extract_rocket", {}).get("x", 515.0),
-        lms.get("extract_rocket", {}).get("y", 1345.0),
-        3.0,
-        px_per_m,
-    )
+    rk_lm_x = lms.get("extract_rocket", {}).get("x", 515.0)
+    rk_lm_y = lms.get("extract_rocket", {}).get("y", 1345.0)
+    rk_pad_z = resolve_sim_z_on_map(rk_lm_x, rk_lm_y, 3.0)
+    rocket_xy = map_xy_to_blender(rk_lm_x, rk_lm_y, rk_pad_z, px_per_m)
 
     for shot in edl["shots"]:
         sid = shot["id"]
@@ -1270,7 +1540,8 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 alive = a0.get("alive", True) and not a0.get("extracted", False)
                 px = a0["x"] + (a1["x"] - a0["x"]) * alpha
                 py = a0["y"] + (a1["y"] - a0["y"]) * alpha
-                pz = float(a0.get("z", 0.0)) + (float(a1.get("z", 0.0)) - float(a0.get("z", 0.0))) * alpha
+                pz_raw = float(a0.get("z", 0.0)) + (float(a1.get("z", 0.0)) - float(a0.get("z", 0.0))) * alpha
+                pz = resolve_sim_z_on_map(px, py, pz_raw)
                 wx, wy, wz = map_xy_to_blender(px, py, pz if alive else -45.0, px_per_m)
                 agent_world[aid] = (wx, wy, wz)
 
@@ -1293,7 +1564,9 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 st_name = "death" if not a0.get("alive", True) else ("fire" if firing else ("heal" if healing else ("run" if moving else "idle")))
                 state_history[aid].append((f, st_name))
 
-                if not rig["is_glb"]:
+                if rig["is_glb"]:
+                    animate_external_armature_fallback(rig, sim_t, moving and alive, firing, f)
+                else:
                     swing = math.sin(sim_t * 9.5) * 0.52 if (moving and alive) else 0.0
                     rig["l_leg"].rotation_euler = (swing, 0.0, 0.0)
                     rig["r_leg"].rotation_euler = (-swing, 0.0, 0.0)
@@ -1344,7 +1617,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 nalive = n0.get("alive", True)
                 npx = n0["x"] + (n1["x"] - n0["x"]) * alpha
                 npy = n0["y"] + (n1["y"] - n0["y"]) * alpha
-                npz = float(n0.get("z", 0.0))
+                npz = resolve_sim_z_on_map(npx, npy, float(n0.get("z", 0.0)))
                 nwx, nwy, nwz = map_xy_to_blender(npx, npy, npz if nalive else -48.0, px_per_m)
                 nrig["root"].location = (nwx, nwy, nwz)
                 nrig["root"].rotation_euler = (0.0, 0.0, -float(n0.get("yaw", 0.0)) - math.pi / 2.0)
@@ -1356,13 +1629,14 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
             g_lm = lms.get("poi_garden", {"x": 686.0, "y": 875.0})
             bx_px = float(boss_st.get("x", g_lm["x"]))
             by_px = float(boss_st.get("y", g_lm["y"]))
-            bx, by, bz = map_xy_to_blender(bx_px, by_px, 0.0, px_per_m)
+            bz_ground = resolve_sim_z_on_map(bx_px, by_px, 0.0)
+            bx, by, bz = map_xy_to_blender(bx_px, by_px, bz_ground, px_per_m)
             boss_alive = bool(boss_st.get("alive"))
             vfx_pool["boss"].location = (bx, by, bz)
             vfx_pool["boss"].hide_render = not boss_alive
             vfx_pool["boss"].hide_viewport = not boss_alive
             if boss_alive:
-                orient_cylinder_between(vfx_pool["boss_laser"], (bx, by, 1.45), (target_pos[0], target_pos[1], target_pos[2] - 0.2))
+                orient_cylinder_between(vfx_pool["boss_laser"], (bx, by, bz + 1.45), (target_pos[0], target_pos[1], target_pos[2] - 0.2))
             vfx_pool["boss_laser"].hide_render = not boss_alive
             vfx_pool["boss_laser"].hide_viewport = not boss_alive
             for kp in ("location", "hide_render", "hide_viewport"):
@@ -1383,7 +1657,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     tx, ty, _ = map_xy_to_blender(raw_tanks[ti]["x"], raw_tanks[ti]["y"], 0.0, px_per_m)
                 else:
                     tx, ty = bx, by
-                t_obj.location = (tx, ty, 0.0)
+                t_obj.location = (tx, ty, bz_ground)
                 t_obj.hide_render = not tk_alive
                 t_obj.hide_viewport = not tk_alive
                 for kp in ("location", "hide_render", "hide_viewport"):
@@ -1459,13 +1733,13 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
             vfx_pool["blast_light"].data.keyframe_insert(data_path="energy", frame=f)
 
             # Ascension Rocket Ignition & Liftoff Animation (`sim_t >= 1312.0s`)
-            rocket_lift_z = 3.0
+            rocket_lift_z = rk_pad_z
             if rocket_root:
                 plume_obj = bpy.data.objects.get("Rocket_ExhaustPlume")
                 plume_l = bpy.data.objects.get("Rocket_IgnitionLight")
                 if sim_t >= 1314.0:
                     dt_lift = sim_t - 1314.0
-                    rocket_lift_z = 3.0 + 1.35 * (dt_lift ** 2.05)
+                    rocket_lift_z = rk_pad_z + 1.35 * (dt_lift ** 2.05)
                     if plume_obj:
                         plume_obj.scale = (1.0, 1.0, 1.1 + 0.25 * math.sin(sim_t * 25.0))
                     if plume_l:
@@ -1505,7 +1779,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     vm_1p.keyframe_insert(data_path="location", frame=f)
                     vm_1p.keyframe_insert(data_path="rotation_euler", frame=f)
             elif mode == "rocket_cinematic":
-                cam_obj.location = (rocket_xy[0] + 34.0, rocket_xy[1] - 32.0, 5.2)
+                cam_obj.location = (rocket_xy[0] + 34.0, rocket_xy[1] - 32.0, rk_pad_z + 2.5)
                 look_at = mathutils.Vector((rocket_xy[0], rocket_xy[1], rocket_lift_z + 15.0))
             elif mode == "free_spline":
                 base_ang = -0.55 if shot.get("zone") == "launch_bridge" else 0.65
@@ -1519,12 +1793,25 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 )
                 look_at = mathutils.Vector((target_pos[0], target_pos[1], target_pos[2] - 0.4))
             else:
-                # Close Over-the-Shoulder Tactical 3P Follow
-                cam_obj.location = (
+                des_cam = mathutils.Vector((
                     target_pos[0] - math.cos(target_yaw) * 4.2 + math.sin(target_yaw) * 1.05,
                     target_pos[1] - math.sin(target_yaw) * 4.2 - math.cos(target_yaw) * 1.05,
                     target_pos[2] + 0.88,
-                )
+                ))
+                if REAL_ELEV_CACHE.get("active"):
+                    chest = mathutils.Vector((target_pos[0], target_pos[1], target_pos[2] - 0.22))
+                    ray_vec = des_cam - chest
+                    ray_len = ray_vec.length
+                    if ray_len > 0.5:
+                        try:
+                            deps = bpy.context.evaluated_depsgraph_get()
+                            hit, hit_loc, _, _, hit_obj, _ = scene.ray_cast(deps, chest, ray_vec.normalized(), distance=ray_len)
+                            if hit and hit_obj and (hit_obj.get("is_map_geometry") or (hit_obj.parent and hit_obj.parent.get("is_map_geometry"))):
+                                safe_d = max(1.05, (hit_loc - chest).length - 0.32)
+                                des_cam = chest + ray_vec.normalized() * safe_d
+                        except Exception:
+                            pass
+                cam_obj.location = (des_cam.x, des_cam.y, des_cam.z)
                 look_at = mathutils.Vector((
                     target_pos[0] + math.cos(target_yaw) * 9.5,
                     target_pos[1] + math.sin(target_yaw) * 9.5,
@@ -1601,13 +1888,22 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
 
 
 def parse_cli_args(argv):
-    ap = argparse.ArgumentParser(description="DeltaSim v3.0 Blender 4.x/5.x EDL Importer & Pro Render Pipeline")
-    ap.add_argument("--replay", required=True, help="Path to replay.json")
-    ap.add_argument("--edl", required=True, help="Path to director_edl.json / gemini_7p_pro_edl.json")
-    ap.add_argument("--map-data", required=True, help="Path to space_city_map_data.json")
-    ap.add_argument("--models-dir", default="", help="Directory holding map/space_city.glb & operators/<id>.glb (default: <repo>/models)")
+    root_d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    def_rep = os.path.join(root_d, "replays", "gemini_7p_trial_replay.json")
+    def_edl = os.path.join(root_d, "replays", "gemini_7p_pro_edl.json")
+    def_map = os.path.join(root_d, "data", "space_city_map_data.json")
+
+    ap = argparse.ArgumentParser(description="DeltaSim v3.4 Blender 4.x/5.x Proxy-to-HighRes EDL Importer & Render Pipeline")
+    ap.add_argument("--replay", default=def_rep, help="Path to replay.json (default: replays/gemini_7p_trial_replay.json)")
+    ap.add_argument("--edl", default=def_edl, help="Path to EDL json (default: replays/gemini_7p_pro_edl.json)")
+    ap.add_argument("--map-data", default=def_map, help="Path to space_city_map_data.json")
+    ap.add_argument("--models-dir", "--models", dest="models_dir", default="", help="Directory holding high-res .blend map & operator skins (default: <repo>/models)")
     ap.add_argument("--base-map", default="", help="Aerial ground texture image (default: <repo>/data/space_city_base.jpg)")
-    ap.add_argument("--save-blend", default="", help="Save assembled .blend file before rendering (e.g. renders/space_city_v3.blend)")
+    ap.add_argument("--save-blend", "--save", dest="save_blend", default="", help="Save assembled .blend file (e.g. renders/space_city_v34.blend)")
+    ap.add_argument("--map-scale", type=float, default=0.0, help="Optional manual uniform scale override for external high-res .blend map")
+    ap.add_argument("--map-offset", default="", help="Optional manual x,y,z meter offset override for external high-res .blend map")
+    ap.add_argument("--map-rot-z", type=float, default=0.0, help="Optional manual Z rotation (degrees) for external high-res .blend map")
+    ap.add_argument("--map-flip-y", action="store_true", help="Mirror Y axis for raw UE4 left-handed map exports")
     ap.add_argument("--engine", default="CYCLES", help="Render engine: CYCLES | BLENDER_EEVEE_NEXT | EEVEE")
     ap.add_argument("--samples", type=int, default=64, help="Render samples per frame (default: 64)")
     ap.add_argument("--res", default="1920x1080", help="Output resolution WxH (default: 1920x1080)")
