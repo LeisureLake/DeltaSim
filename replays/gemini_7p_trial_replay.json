@@ -65,11 +65,11 @@
     },
     {
       "id": "hv_black_1f",
-      "name": "哈夫克黑室特遣兵",
-      "role": "trooper",
+      "name": "哈夫克黑室投弹兵",
+      "role": "grenadier",
       "fl": "1F黑室机房",
       "z": 0.0,
-      "max_hp": 110.0
+      "max_hp": 115.0
     },
     {
       "id": "hv_buoy_2f",
@@ -98,23 +98,23 @@
     {
       "id": "hv_bridge_2f",
       "name": "哈夫克大桥火箭兵",
-      "role": "heavy",
+      "role": "rpg",
       "fl": "跨海大桥面",
       "z": 1.5,
       "max_hp": 145.0
     },
     {
       "id": "hv_asc_wave_0",
-      "name": "哈夫克飞升突击兵",
-      "role": "heavy",
+      "name": "哈夫克飞升喷火兵",
+      "role": "flamer",
       "fl": "火箭发射台",
       "z": 3.0,
       "max_hp": 140.0
     },
     {
       "id": "hv_asc_wave_1",
-      "name": "哈夫克飞升突击兵",
-      "role": "shield",
+      "name": "哈夫克飞升火箭兵",
+      "role": "rpg",
       "fl": "火箭发射台",
       "z": 3.0,
       "max_hp": 140.0
@@ -289,7 +289,7 @@
     {
       "t": 16.0,
       "kind": "pve_kill",
-      "text": "Gemini-Eta(蜂医) 清掉【1F黑室机房·哈夫克黑室特遣兵】（枪声暴露位置）！",
+      "text": "Gemini-Eta(蜂医) 清掉【1F黑室机房·哈夫克黑室投弹兵】（枪声暴露位置）！",
       "focus": "doubao_stinger",
       "score": 64
     },
@@ -548,7 +548,14 @@
     {
       "t": 1316.0,
       "kind": "pve_kill",
-      "text": "Gemini-Epsilon(乌鲁鲁) 清掉【火箭发射台·哈夫克飞升突击兵】（枪声暴露位置）！",
+      "text": "Gemini-Epsilon(乌鲁鲁) 清掉【火箭发射台·哈夫克飞升喷火兵】（枪声暴露位置）！",
+      "focus": "qwen_uluru",
+      "score": 64
+    },
+    {
+      "t": 1318.0,
+      "kind": "pve_kill",
+      "text": "Gemini-Epsilon(乌鲁鲁) 清掉【火箭发射台·哈夫克飞升火箭兵】（枪声暴露位置）！",
       "focus": "qwen_uluru",
       "score": 64
     },
@@ -639,7 +646,7 @@
           "y": 862.2,
           "z": 0.0,
           "yaw": 0.01,
-          "hp": 110.0,
+          "hp": 115.0,
           "alive": true,
           "firing": false
         },
@@ -967,7 +974,7 @@
           "y": 867.4,
           "z": 0.0,
           "yaw": 1.72,
-          "hp": 110.0,
+          "hp": 115.0,
           "alive": true,
           "firing": false
         },
@@ -1304,7 +1311,7 @@
           "y": 871.5,
           "z": 0.0,
           "yaw": -1.29,
-          "hp": 57.5,
+          "hp": 62.5,
           "alive": true,
           "firing": true
         },
@@ -1395,7 +1402,20 @@
           "c": "#22d3ee"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 868.5,
+          "y1": 871.5,
+          "x2": 886.3,
+          "y2": 809.7,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -1641,7 +1661,7 @@
           "y": 872.8,
           "z": 0.0,
           "yaw": 2.97,
-          "hp": 57.5,
+          "hp": 62.5,
           "alive": true,
           "firing": false
         },
@@ -1723,7 +1743,20 @@
           "c": "#a855f7"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 868.5,
+          "y1": 871.5,
+          "x2": 886.3,
+          "y2": 809.7,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -1977,7 +2010,7 @@
           "y": 870.7,
           "z": 0.0,
           "yaw": -2.86,
-          "hp": 57.5,
+          "hp": 62.5,
           "alive": true,
           "firing": false
         },
@@ -2322,7 +2355,7 @@
           "y": 866.0,
           "z": 0.0,
           "yaw": -1.16,
-          "hp": 2.1,
+          "hp": 7.1,
           "alive": true,
           "firing": true
         },
@@ -2413,7 +2446,20 @@
           "c": "#22d3ee"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 849.3,
+          "y1": 866.0,
+          "x2": 864.0,
+          "y2": 832.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -2667,7 +2713,7 @@
           "y": 860.1,
           "z": 0.0,
           "yaw": -1.7,
-          "hp": 2.1,
+          "hp": 7.1,
           "alive": true,
           "firing": false
         },
@@ -2767,7 +2813,20 @@
           "c": "#38bdf8"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 849.3,
+          "y1": 866.0,
+          "x2": 864.0,
+          "y2": 832.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -3021,7 +3080,7 @@
           "y": 854.7,
           "z": 0.0,
           "yaw": -1.01,
-          "hp": 2.1,
+          "hp": 7.1,
           "alive": true,
           "firing": false
         },
@@ -3448,7 +3507,20 @@
           "c": "#22d3ee"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 858.3,
+          "y1": 851.6,
+          "x2": 844.3,
+          "y2": 853.2,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -3802,7 +3874,20 @@
           "c": "#38bdf8"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_grenade",
+          "owner": "hv_black_1f",
+          "x": null,
+          "y": null,
+          "z": 0.0,
+          "x1": 858.3,
+          "y1": 851.6,
+          "x2": 844.3,
+          "y2": 853.2,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -355345,7 +355430,7 @@
           "y": 1361.6,
           "z": 3.0,
           "yaw": -1.14,
-          "hp": 112.6,
+          "hp": 92.8,
           "alive": true,
           "firing": true
         }
@@ -355396,7 +355481,20 @@
           "c": "#10b981"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 520.6,
+          "y1": 1361.6,
+          "x2": 544.2,
+          "y2": 1310.6,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -355929,7 +356027,7 @@
           "y": 1355.8,
           "z": 3.0,
           "yaw": -1.78,
-          "hp": 112.6,
+          "hp": 92.8,
           "alive": true,
           "firing": false
         }
@@ -355961,7 +356059,20 @@
         "tanks": 0
       },
       "tracers": [],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 520.6,
+          "y1": 1361.6,
+          "x2": 544.2,
+          "y2": 1310.6,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -356494,7 +356605,7 @@
           "y": 1350.2,
           "z": 3.0,
           "yaw": -1.08,
-          "hp": 112.6,
+          "hp": 92.8,
           "alive": true,
           "firing": false
         }
@@ -357078,7 +357189,7 @@
           "y": 1346.8,
           "z": 3.0,
           "yaw": -1.74,
-          "hp": 80.4,
+          "hp": 37.3,
           "alive": true,
           "firing": true
         }
@@ -357129,7 +357240,20 @@
           "c": "#10b981"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 528.5,
+          "y1": 1346.8,
+          "x2": 528.0,
+          "y2": 1344.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -357662,7 +357786,7 @@
           "y": 1346.5,
           "z": 3.0,
           "yaw": -0.04,
-          "hp": 80.4,
+          "hp": 37.3,
           "alive": true,
           "firing": false
         }
@@ -357694,7 +357818,20 @@
         "tanks": 0
       },
       "tracers": [],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 528.5,
+          "y1": 1346.8,
+          "x2": 528.0,
+          "y2": 1344.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -358227,7 +358364,7 @@
           "y": 1349.4,
           "z": 3.0,
           "yaw": 0.41,
-          "hp": 80.4,
+          "hp": 37.3,
           "alive": true,
           "firing": false
         }
@@ -358278,7 +358415,20 @@
           "c": "#10b981"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_flame",
+          "owner": "hv_asc_wave_0",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 490.0,
+          "y1": 1322.8,
+          "x2": 523.2,
+          "y2": 1347.9,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -358811,8 +358961,8 @@
           "y": 1354.6,
           "z": 3.0,
           "yaw": -2.84,
-          "hp": 46.1,
-          "alive": true,
+          "hp": 0.0,
+          "alive": false,
           "firing": true
         }
       ],
@@ -358862,7 +359012,32 @@
           "c": "#10b981"
         }
       ],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_flame",
+          "owner": "hv_asc_wave_0",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 490.0,
+          "y1": 1322.8,
+          "x2": 523.2,
+          "y2": 1347.9,
+          "targets": []
+        },
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 546.4,
+          "y1": 1354.6,
+          "x2": 512.0,
+          "y2": 1344.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -359391,12 +359566,12 @@
         },
         {
           "id": "hv_asc_wave_1",
-          "x": 546.0,
-          "y": 1360.5,
+          "x": 546.4,
+          "y": 1354.6,
           "z": 3.0,
-          "yaw": 1.64,
-          "hp": 46.1,
-          "alive": true,
+          "yaw": -2.84,
+          "hp": 0.0,
+          "alive": false,
           "firing": false
         }
       ],
@@ -359427,7 +359602,20 @@
         "tanks": 0
       },
       "tracers": [],
-      "skills": [],
+      "skills": [
+        {
+          "k": "haavk_rpg",
+          "owner": "hv_asc_wave_1",
+          "x": null,
+          "y": null,
+          "z": 3.0,
+          "x1": 546.4,
+          "y1": 1354.6,
+          "x2": 512.0,
+          "y2": 1344.0,
+          "targets": []
+        }
+      ],
       "cements": [],
       "smokes": [],
       "strikes": [],
@@ -359956,12 +360144,12 @@
         },
         {
           "id": "hv_asc_wave_1",
-          "x": 541.6,
-          "y": 1365.4,
+          "x": 546.4,
+          "y": 1354.6,
           "z": 3.0,
-          "yaw": 2.3,
-          "hp": 46.1,
-          "alive": true,
+          "yaw": -2.84,
+          "hp": 0.0,
+          "alive": false,
           "firing": false
         }
       ],

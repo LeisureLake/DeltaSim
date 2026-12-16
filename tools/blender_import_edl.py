@@ -91,6 +91,11 @@ def make_mat(name, hex_rgb, roughness=0.55, metallic=0.15, emission=0.0, alpha=1
                     mat.blend_method = "BLEND"
                 except Exception:
                     pass
+            if hasattr(mat, "surface_render_method"):
+                try:
+                    mat.surface_render_method = "BLENDED"
+                except Exception:
+                    pass
 
         if noise_bump > 0.0:
             tex_coord = nt.nodes.new("ShaderNodeTexCoord")
@@ -181,7 +186,13 @@ def add_box(name, loc, scale, mat, col, rot=(0.0, 0.0, 0.0), parent=None):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
     o = bpy.context.active_object
     o.name = name
-    o.scale = scale
+    # Bake dimensions directly into mesh vertices so object.scale remains (1, 1, 1) — child joints never distort!
+    sx, sy, sz = float(scale[0]), float(scale[1]), float(scale[2])
+    for v in o.data.vertices:
+        v.co.x *= sx
+        v.co.y *= sy
+        v.co.z *= sz
+    o.data.update()
     if mat:
         o.data.materials.append(mat)
     if parent:
@@ -228,19 +239,21 @@ def add_sphere(name, loc, radius, mat, col, segments=16, ring_count=10, parent=N
 
 def configure_render_and_gpu(scene, engine_req, samples, res_str, fps):
     # Resolve render engine dynamically across Blender 4.x (`BLENDER_EEVEE_NEXT`) and 5.x (`BLENDER_EEVEE`)
-    avail_engines = [it.identifier for it in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     req = (engine_req or "CYCLES").upper()
-    if req in ("EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
-        for cand in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
-            if cand in avail_engines:
-                scene.render.engine = cand
+    candidates = (
+        ["BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"]
+        if req in ("EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE")
+        else [req, "CYCLES", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"]
+    )
+    for cand in candidates:
+        try:
+            scene.render.engine = cand
+            if scene.render.engine == cand:
                 break
-    elif req in avail_engines:
-        scene.render.engine = req
-    elif "CYCLES" in avail_engines:
-        scene.render.engine = "CYCLES"
+        except Exception:
+            continue
 
-    print(f"[DeltaSim Blender v3.0] Selected Render Engine: {scene.render.engine} (available: {avail_engines})")
+    print(f"[DeltaSim Blender v3.0] Selected Render Engine: {scene.render.engine}")
 
     if "x" in res_str.lower():
         rw, rh = [int(x) for x in res_str.lower().split("x", 1)]
@@ -257,7 +270,8 @@ def configure_render_and_gpu(scene, engine_req, samples, res_str, fps):
         scene.cycles.samples = int(samples)
         scene.cycles.use_adaptive_sampling = True
         scene.cycles.adaptive_threshold = 0.025
-        scene.cycles.use_denoising = True
+        has_oidn = bool(getattr(getattr(bpy.app, "build_options", None), "openimagedenoise", False))
+        scene.cycles.use_denoising = has_oidn
         scene.cycles.max_bounces = 6
         scene.cycles.volume_bounces = 1
         # Auto-enable NVIDIA OptiX / CUDA / HIP / Metal GPU!
@@ -287,6 +301,7 @@ def configure_render_and_gpu(scene, engine_req, samples, res_str, fps):
                     if d.type != "CPU" and hasattr(scene.cycles, "denoiser"):
                         try:
                             if chosen_backend == "OPTIX":
+                                scene.cycles.use_denoising = True
                                 scene.cycles.denoiser = "OPTIX"
                         except Exception:
                             pass
@@ -313,7 +328,7 @@ def configure_world_lighting_and_post(scene, stage_col):
     # Remove default Cube / Light if starting from factory startup scene
     for default_name in ("Cube", "Light"):
         o = bpy.data.objects.get(default_name)
-        if o and o.type in ("MESH", "LIGHT") and len(o.data.users if o.data else []) <= 1:
+        if o and o.type in ("MESH", "LIGHT") and (o.data.users if o.data else 0) <= 1:
             bpy.data.objects.remove(o, do_unlink=True)
 
     # 1. Nishita Physical Sky World
@@ -324,7 +339,7 @@ def configure_world_lighting_and_post(scene, stage_col):
     wnt.nodes.clear()
     w_out = wnt.nodes.new("ShaderNodeOutputWorld")
     w_bg = wnt.nodes.new("ShaderNodeBackground")
-    w_bg.inputs["Strength"].default_value = 0.72
+    w_bg.inputs["Strength"].default_value = 0.16
     try:
         w_sky = wnt.nodes.new("ShaderNodeTexSky")
         sky_enums = [it.identifier for it in w_sky.bl_rna.properties["sky_type"].enum_items]
@@ -332,7 +347,9 @@ def configure_world_lighting_and_post(scene, stage_col):
             if cand in sky_enums:
                 w_sky.sky_type = cand
                 break
-        for attr, val in [("sun_elevation", math.radians(17.5)), ("sun_rotation", math.radians(62.0)), ("air_density", 1.25), ("dust_density", 1.45)]:
+        if hasattr(w_sky, "sun_disc"):
+            w_sky.sun_disc = False
+        for attr, val in [("sun_elevation", math.radians(19.0)), ("sun_rotation", math.radians(62.0)), ("air_density", 1.35), ("dust_density", 1.2), ("ozone_density", 1.8)]:
             if hasattr(w_sky, attr):
                 setattr(w_sky, attr, val)
         wnt.links.new(w_sky.outputs["Color"], w_bg.inputs["Color"])
@@ -343,7 +360,7 @@ def configure_world_lighting_and_post(scene, stage_col):
     # 2. Golden-Dusk Tactical Sun + Cool Rim Sun
     if not bpy.data.objects.get("SpaceCity_KeySun"):
         sun_data = bpy.data.lights.new(name="SpaceCity_KeySunData", type="SUN")
-        sun_data.energy = 3.8
+        sun_data.energy = 2.6
         sun_data.color = (1.0, 0.88, 0.74)
         if hasattr(sun_data, "angle"):
             sun_data.angle = math.radians(1.6)
@@ -360,9 +377,20 @@ def configure_world_lighting_and_post(scene, stage_col):
 
     # 3. Bounded Coastal Atmospheric Fog Domain (gives coastal haze & light shafts without blackening sky!)
     if not bpy.data.objects.get("SpaceCity_CoastalFogDomain"):
-        fog_mat = make_volume_smoke_mat("Mat_CoastalHazeVolume", "#94a3b8", density=0.0014, emission=0.0)
+        fog_mat = make_volume_smoke_mat("Mat_CoastalHazeVolume", "#94a3b8", density=0.00075, emission=0.0)
         fog_box = add_box("SpaceCity_CoastalFogDomain", (0.0, 0.0, 26.0), (740.0, 960.0, 62.0), fog_mat, stage_col)
         fog_box.display_type = "WIRE"
+        for vis_attr in ("visible_shadow", "visible_diffuse", "visible_glossy"):
+            if hasattr(fog_box, vis_attr):
+                try:
+                    setattr(fog_box, vis_attr, False)
+                except Exception:
+                    pass
+        if hasattr(fog_box, "cycles_visibility") and hasattr(fog_box.cycles_visibility, "shadow"):
+            try:
+                fog_box.cycles_visibility.shadow = False
+            except Exception:
+                pass
 
     # 4. AgX Cinematic Color Management
     try:
@@ -376,7 +404,7 @@ def configure_world_lighting_and_post(scene, stage_col):
                     break
         elif "Filmic" in vt_items:
             scene.view_settings.view_transform = "Filmic"
-        scene.view_settings.exposure = 0.15
+        scene.view_settings.exposure = -0.25
     except Exception as exc:
         print(f"[DeltaSim Blender v3.0] Color management note: {exc}")
 
@@ -446,7 +474,10 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
         bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, 0.0))
         grd = bpy.context.active_object
         grd.name = "SpaceCity_AerialGround"
-        grd.scale = (map_w_m, map_h_m, 1.0)
+        for v in grd.data.vertices:
+            v.co.x *= map_w_m
+            v.co.y *= map_h_m
+        grd.data.update()
         grd.data.materials.append(mat_ground)
         link_exclusively(grd, col)
 
@@ -540,6 +571,11 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                 py_i = bmy + math.sin(bang) * blen * frac
                 add_cyl(f"LaunchBridge_Pier_{frac}", (px_i, py_i, -0.4), 1.4, 3.2, mat_bldg, col)
                 add_box(f"LaunchBridge_Portal_{frac}", (px_i, py_i, 7.2), (0.6, 15.6, 0.6), mat_steel, col, rot=(0, 0, bang))
+
+        # North Bridgehead Ambush Container Pair at (658, 1162)
+        nbcx, nbcy, _ = map_xy_to_blender(658.0, 1162.0, 0.0, px_per_m)
+        add_box("BridgeHead_ContainerA", (nbcx, nbcy, 2.25), (2.8, 6.4, 2.2), mat_cont_orange, col, rot=(0, 0, -1.18))
+        add_box("BridgeHead_ContainerTop", (nbcx, nbcy, 3.85), (2.8, 6.4, 1.3), mat_cont_blue, col, rot=(0, 0, -1.18))
 
         if "bridge_camp" in lms:
             ccx, ccy, _ = map_xy_to_blender(lms["bridge_camp"]["x"], lms["bridge_camp"]["y"], 0.0, px_per_m)
@@ -824,23 +860,32 @@ def build_boss_and_vfx_pool(stage_col, models_dir):
 
 
 def attach_1p_viewmodel_rifle(cam_obj, stage_col, accent_hex="#38bdf8"):
-    """Attaches a detailed 3D first-person rifle, holo/scope tube & gloved hands in camera space."""
-    mat_gun = make_mat("Mat_1P_GunMetal", "#111827", roughness=0.28, metallic=0.82)
-    mat_glove = make_mat("Mat_1P_Glove", "#1e293b", roughness=0.68, metallic=0.15)
-    mat_ret = make_mat(f"Mat_1P_Reticle_{cam_obj.name}", accent_hex, roughness=0.1, emission=12.0)
+    """Attaches a true see-through 3D tactical rifle + hollow Holo/Reflex optic frame & gloved hands in camera space (-Z forward)."""
+    mat_gun = make_mat("Mat_1P_GunMetal", "#1e293b", roughness=0.30, metallic=0.82)
+    mat_rail = make_mat("Mat_1P_DarkAlloy", "#0f172a", roughness=0.42, metallic=0.70)
+    mat_glove = make_mat(f"Mat_1P_Glove_{cam_obj.name}", accent_hex, roughness=0.65, metallic=0.20)
+    mat_ret = make_mat("Mat_1P_HoloReticle", "#ef4444", roughness=0.05, emission=22.0)
 
     vm_root = bpy.data.objects.new(f"VM1P_{cam_obj.name}", None)
     stage_col.objects.link(vm_root)
     vm_root.parent = cam_obj
-    # Positioned for crisp ADS / tactical sight picture along Blender camera's -Z view axis
-    vm_root.location = (0.045, -0.145, -0.36)
+    vm_root.location = (0.065, -0.115, -0.34)
 
-    add_box(f"VM_Receiver_{cam_obj.name}", (0.0, 0.0, -0.05), (0.052, 0.072, 0.42), mat_gun, stage_col, parent=vm_root)
-    add_cyl(f"VM_Barrel_{cam_obj.name}", (0.0, 0.012, -0.38), 0.014, 0.36, mat_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=vm_root)
-    add_cyl(f"VM_ScopeTube_{cam_obj.name}", (0.0, 0.068, -0.02), 0.024, 0.20, mat_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=vm_root)
-    add_sphere(f"VM_ReticleDot_{cam_obj.name}", (0.0, 0.068, -0.11), 0.0032, mat_ret, stage_col, parent=vm_root)
-    add_box(f"VM_LeftHand_{cam_obj.name}", (-0.035, -0.025, -0.18), (0.065, 0.055, 0.14), mat_glove, stage_col, parent=vm_root)
-    add_box(f"VM_RightHand_{cam_obj.name}", (0.02, -0.055, 0.06), (0.06, 0.06, 0.11), mat_glove, stage_col, parent=vm_root)
+    # Upper/lower receiver + handguard + forward barrel along camera -Z axis (`rot=(0,0,0)` since Blender cylinder axis is Z!)
+    add_box(f"VM_Receiver_{cam_obj.name}", (0.0, -0.015, -0.04), (0.048, 0.065, 0.34), mat_gun, stage_col, parent=vm_root)
+    add_box(f"VM_Handguard_{cam_obj.name}", (0.0, -0.008, -0.28), (0.042, 0.052, 0.24), mat_rail, stage_col, parent=vm_root)
+    add_cyl(f"VM_Barrel_{cam_obj.name}", (0.0, -0.004, -0.48), 0.011, 0.26, mat_gun, stage_col, rot=(0.0, 0.0, 0.0), parent=vm_root)
+
+    # Open See-Through Holographic / Tactical Sight Window Frame (never blocks center sightline!)
+    add_box(f"VM_SightBase_{cam_obj.name}", (0.0, 0.026, -0.05), (0.042, 0.014, 0.09), mat_rail, stage_col, parent=vm_root)
+    add_box(f"VM_SightPostL_{cam_obj.name}", (-0.022, 0.056, -0.05), (0.005, 0.048, 0.06), mat_rail, stage_col, parent=vm_root)
+    add_box(f"VM_SightPostR_{cam_obj.name}", ( 0.022, 0.056, -0.05), (0.005, 0.048, 0.06), mat_rail, stage_col, parent=vm_root)
+    add_box(f"VM_SightHood_{cam_obj.name}",  ( 0.0,   0.082, -0.05), (0.049, 0.005, 0.06), mat_rail, stage_col, parent=vm_root)
+    add_sphere(f"VM_ReticleDot_{cam_obj.name}", (0.0, 0.056, -0.06), 0.0024, mat_ret, stage_col, parent=vm_root)
+
+    # Gloved tactical support arm & trigger hand
+    add_box(f"VM_LeftArm_{cam_obj.name}", (-0.065, -0.055, -0.16), (0.055, 0.055, 0.28), mat_glove, stage_col, rot=(0.18, 0.34, 0.0), parent=vm_root)
+    add_box(f"VM_RightHand_{cam_obj.name}", (0.015, -0.065, 0.06), (0.052, 0.055, 0.12), mat_glove, stage_col, parent=vm_root)
     return vm_root
 
 
@@ -939,7 +984,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
         if mode == "3p_follow":
             cam_data.dof.use_dof = True
             cam_data.dof.focus_object = dof_focus
-            cam_data.dof.aperture_fstop = 2.8
+            cam_data.dof.aperture_fstop = 5.6
 
         target_id = shot.get("target")
         target_color = roster_map.get(target_id, {}).get("color", "#38bdf8")
@@ -980,11 +1025,13 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 agent_world[aid] = (wx, wy, wz)
 
                 root = rig["root"]
-                # Hide observed operator's 3P head/body during their own 1P camera shot so it doesn't clip lens
-                if mode == "1p" and aid == target_id:
-                    root.location = (wx, wy, -45.0)
-                else:
-                    root.location = (wx, wy, wz)
+                hide_op = (not alive) or (mode == "1p" and aid == target_id)
+                wx_clean, wy_clean, wz_clean = map_xy_to_blender(px, py, pz, px_per_m)
+                root.location = (wx_clean, wy_clean, wz_clean)
+                root.hide_render = hide_op
+                root.hide_viewport = hide_op
+                root.keyframe_insert(data_path="hide_render", frame=f)
+                root.keyframe_insert(data_path="hide_viewport", frame=f)
                 yaw_bl = -float(a0["yaw"]) - math.pi / 2.0
                 root.rotation_euler = (0.0, 0.0, yaw_bl)
                 root.keyframe_insert(data_path="location", frame=f)
@@ -1052,28 +1099,43 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 nrig["root"].keyframe_insert(data_path="location", frame=f)
                 nrig["root"].keyframe_insert(data_path="rotation_euler", frame=f)
 
-            # Boss Desmoulins + Shielded Battle Tanks + M700 Red Sniper Laser
+            # Boss Desmoulins + Shielded Battle Tanks + M700 Red Sniper Laser (handles both int tank count and dict list!)
             boss_st = f0.get("boss") or {}
-            if boss_st.get("alive"):
-                bx, by, bz = map_xy_to_blender(boss_st.get("x", 686), boss_st.get("y", 875), 0.0, px_per_m)
-                vfx_pool["boss"].location = (bx, by, bz)
+            g_lm = lms.get("poi_garden", {"x": 686.0, "y": 875.0})
+            bx_px = float(boss_st.get("x", g_lm["x"]))
+            by_px = float(boss_st.get("y", g_lm["y"]))
+            bx, by, bz = map_xy_to_blender(bx_px, by_px, 0.0, px_per_m)
+            boss_alive = bool(boss_st.get("alive"))
+            vfx_pool["boss"].location = (bx, by, bz)
+            vfx_pool["boss"].hide_render = not boss_alive
+            vfx_pool["boss"].hide_viewport = not boss_alive
+            if boss_alive:
                 orient_cylinder_between(vfx_pool["boss_laser"], (bx, by, 1.45), (target_pos[0], target_pos[1], target_pos[2] - 0.2))
-            else:
-                vfx_pool["boss"].location = (0, 0, -55)
-                vfx_pool["boss_laser"].location = (0, 0, -55)
-            vfx_pool["boss"].keyframe_insert(data_path="location", frame=f)
-            vfx_pool["boss_laser"].keyframe_insert(data_path="location", frame=f)
+            vfx_pool["boss_laser"].hide_render = not boss_alive
+            vfx_pool["boss_laser"].hide_viewport = not boss_alive
+            for kp in ("location", "hide_render", "hide_viewport"):
+                vfx_pool["boss"].keyframe_insert(data_path=kp, frame=f)
+                vfx_pool["boss_laser"].keyframe_insert(data_path=kp, frame=f)
             vfx_pool["boss_laser"].keyframe_insert(data_path="rotation_euler", frame=f)
             vfx_pool["boss_laser"].keyframe_insert(data_path="scale", frame=f)
 
-            tanks_st = boss_st.get("tanks") or []
+            raw_tanks = boss_st.get("tanks", 0)
             for ti, t_obj in enumerate(vfx_pool["tanks"]):
-                if ti < len(tanks_st) and tanks_st[ti].get("alive", True):
-                    tx, ty, _ = map_xy_to_blender(tanks_st[ti]["x"], tanks_st[ti]["y"], 0.0, px_per_m)
-                    t_obj.location = (tx, ty, 0.0)
+                tk_alive = False
+                if isinstance(raw_tanks, int):
+                    tk_alive = boss_alive and (ti < raw_tanks)
+                    ang_tk = sim_t * (0.45 if ti == 0 else -0.45) + ti * math.pi
+                    tx, ty, _ = map_xy_to_blender(bx_px + math.cos(ang_tk) * 24.0, by_px + math.sin(ang_tk) * 20.0, 0.0, px_per_m)
+                elif isinstance(raw_tanks, list) and ti < len(raw_tanks) and raw_tanks[ti].get("alive", True):
+                    tk_alive = boss_alive
+                    tx, ty, _ = map_xy_to_blender(raw_tanks[ti]["x"], raw_tanks[ti]["y"], 0.0, px_per_m)
                 else:
-                    t_obj.location = (0, 0, -55)
-                t_obj.keyframe_insert(data_path="location", frame=f)
+                    tx, ty = bx, by
+                t_obj.location = (tx, ty, 0.0)
+                t_obj.hide_render = not tk_alive
+                t_obj.hide_viewport = not tk_alive
+                for kp in ("location", "hide_render", "hide_viewport"):
+                    t_obj.keyframe_insert(data_path=kp, frame=f)
 
             # Materialized 3D Operator Skill VFX (`cements` & `skills`)
             cements = f0.get("cements") or []
@@ -1098,7 +1160,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
 
             for sk in (f0.get("skills") or []):
                 k = sk.get("k", "")
-                if k in ("vyron_bomb", "dwolf_cannon") and sk.get("x2") is not None:
+                if k in ("vyron_bomb", "dwolf_cannon", "haavk_rpg", "haavk_grenade", "haavk_flame") and sk.get("x2") is not None:
                     ex, ey, ez = map_xy_to_blender(sk["x2"], sk["y2"], sk.get("z", 0.0), px_per_m)
                     pulse = 1.4 + 2.2 * abs(math.sin(sim_t * 4.5))
                     vfx_pool["blast_ball"].location = (ex, ey, ez + 1.2)
@@ -1186,7 +1248,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     target_pos[2] - 0.08 + kick * 0.8,
                 ))
                 if vm_1p:
-                    vm_1p.location = (0.045 * (0.2 if target_firing else 1.0), -0.138, -0.35 + kick * 0.55)
+                    vm_1p.location = (0.002 if target_firing else 0.055, -0.056 if target_firing else -0.105, -0.30 + kick * 0.45)
                     vm_1p.rotation_euler = (kick * 0.6, math.sin(sim_t * 3.1) * 0.012, 0.0)
                     vm_1p.keyframe_insert(data_path="location", frame=f)
                     vm_1p.keyframe_insert(data_path="rotation_euler", frame=f)
@@ -1194,13 +1256,16 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 cam_obj.location = (rocket_xy[0] + 34.0, rocket_xy[1] - 32.0, 5.2)
                 look_at = mathutils.Vector((rocket_xy[0], rocket_xy[1], rocket_lift_z + 15.0))
             elif mode == "free_spline":
-                angle = (f - start_f) * 0.0075 + 0.6
+                base_ang = -0.55 if shot.get("zone") == "launch_bridge" else 0.65
+                angle = base_ang + (f - start_f) * 0.008
+                rad_d = 20.0 if shot.get("zone") == "launch_bridge" else 26.0
+                h_d = 11.5 if shot.get("zone") == "launch_bridge" else 17.5
                 cam_obj.location = (
-                    target_pos[0] + math.cos(angle) * 32.0,
-                    target_pos[1] + math.sin(angle) * 32.0,
-                    target_pos[2] + 21.0,
+                    target_pos[0] + math.cos(angle) * rad_d,
+                    target_pos[1] + math.sin(angle) * rad_d,
+                    target_pos[2] + h_d,
                 )
-                look_at = mathutils.Vector((target_pos[0], target_pos[1], target_pos[2] - 0.3))
+                look_at = mathutils.Vector((target_pos[0], target_pos[1], target_pos[2] - 0.4))
             else:
                 # Close Over-the-Shoulder Tactical 3P Follow
                 cam_obj.location = (
@@ -1226,6 +1291,18 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
     for aid, rig in rigs.items():
         if rig.get("is_glb"):
             bind_glb_nla_state_machine(rig, state_history.get(aid, []))
+
+    # Prevent Cycles Motion Blur ghost streaks across shot cut boundaries by setting CONSTANT hold on last frame of each shot!
+    cut_end_frames = {ef for _, _, ef, _, _ in shot_ranges}
+    for act in bpy.data.actions:
+        fcurves = getattr(act, "fcurves", None)
+        if not fcurves:
+            continue
+        for fc in fcurves:
+            is_vis = "hide_" in fc.data_path
+            for kp in fc.keyframe_points:
+                if is_vis or int(round(kp.co[0])) in cut_end_frames:
+                    kp.interpolation = "CONSTANT"
 
     scene.frame_start = 1
     scene.frame_end = max(1, cursor_frame - 1)
@@ -1260,7 +1337,15 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
             else:
                 scene.render.filepath = os.path.join(args.out_dir, f"{sid}_####")
             print(f"[DeltaSim Blender v3.0] Rendering Shot {sid} (frames {sf}..{ef}) -> {scene.render.filepath}")
-            bpy.ops.render.render(animation=True)
+            try:
+                bpy.ops.render.render(animation=True)
+            except RuntimeError as render_err:
+                if "Denois" in str(render_err) or "denois" in str(render_err):
+                    print(f"[DeltaSim Blender] Denoiser unavailable ({render_err}); retrying cleanly with use_denoising=False...")
+                    scene.cycles.use_denoising = False
+                    bpy.ops.render.render(animation=True)
+                else:
+                    raise
 
 
 def parse_cli_args(argv):

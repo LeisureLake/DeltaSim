@@ -20,7 +20,7 @@ ZERO_PERSONA_SYSTEM_PROMPT = """你正在参加《三角洲行动》绝密航天
 你的唯一胜负标准：对局结算时实际带出（或锁入3x3安全箱、或成功破译曼德尔砖+250万）的哈夫币总净值。一旦阵亡，除3x3安全箱外的胸挂和背包战利品全部清零！
 注意：若处于哈夫克核心信号屏蔽区，你将失去小地图坐标、外部双闸状态与试车间丢包撤剩余名额。
 请仅输出一个合法 JSON 对象：
-{"action": "<动作枚举>", "target_landmark": "<地标ID>", "posture": "rush|stealth|ambush", "monologue": "<28字内第一人称真实玩家心里话>"}"""
+{"action": "<动作枚举>", "target_landmark": "<地标ID>", "posture": "rush|stealth|ambush", "ult_policy": "cast_now|hold_ambush|counter_scan", "monologue": "<28字内第一人称真实玩家心里话>"}"""
 
 
 VALID_ACTIONS = {
@@ -92,6 +92,9 @@ def build_observation(agent, world):
             "safebox_value": agent["safebox_val"],
             "rig_value": agent["rig_val"],
             "bag_value": agent["bag_val"],
+            "skill_name": agent.get("skill_name", ""),
+            "skill_ready": agent.get("skill_cd", 0.0) <= 0.0,
+            "skill_cooldown_s": round(agent.get("skill_cd", 0.0), 1),
             "has_explosive_skill": agent["explosive_skill"],
             "carrying_mandel": world["mandel"]["carrier_id"] == agent["id"],
             "signal_jammed": in_jam_zone,
@@ -316,6 +319,20 @@ def decide_utility(agent, world, rng):
             return {"action": "pull_switch_b", "target_landmark": "switch_blue", "posture": "stealth", "monologue": "去蓝室一楼拉第二道电闸！"}
     tgt = rng.choice(["poi_ceo", "poi_centrifuge", "poi_blue", "poi_buoyancy", "poi_black"])
     return {"action": "loot_poi", "target_landmark": tgt, "posture": "stealth", "monologue": "摸进核心五房开保险箱搏非洲之心！"}
+
+
+def _attach_ult_policy(dec, agent, world):
+    if not dec:
+        return _attach_ult_policy(dec, agent, world)
+    if dec.get("ult_policy") not in ("cast_now", "hold_ambush", "counter_scan"):
+        act = dec.get("action", "")
+        if act in ("pull_switch_b", "pull_switch_c") and agent.get("scan_skill"):
+            dec["ult_policy"] = "counter_scan"
+        elif act in ("camp_switch", "fake_ascension_camp") or dec.get("posture") == "ambush":
+            dec["ult_policy"] = "hold_ambush"
+        else:
+            dec["ult_policy"] = "cast_now"
+    return _attach_ult_policy(dec, agent, world)
 
 
 def decide_action(agent, world, rng, provider="utility", playbooks=None, cli_bin=None):

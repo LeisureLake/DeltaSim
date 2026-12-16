@@ -262,7 +262,7 @@ def build_curated_seed_2162_edl(fps=60):
         {
             "id": "pro_19_fake_ascension_bridge_camp",
             "act": "第六幕 · 假飞升堵桥",
-            "sim_time": [1019.0, 1028.0],
+            "sim_time": [1055.0, 1064.0],
             "time_scale": 1.0,
             "mode": "free_spline",
             "target": "qwen_uluru",
@@ -275,7 +275,7 @@ def build_curated_seed_2162_edl(fps=60):
         {
             "id": "pro_20_uluru_1p_bridge_overwatch",
             "act": "第六幕 · 桥头统治",
-            "sim_time": [1028.0, 1034.0],
+            "sim_time": [1064.0, 1070.0],
             "time_scale": 1.0,
             "mode": "1p",
             "target": "qwen_uluru",

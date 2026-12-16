@@ -41,11 +41,11 @@ HAAVK_NPC_SPECS = [
     {"id": "hv_blue_1f",   "name": "哈夫克蓝室盾兵",   "role": "shield",  "lm": "switch_blue",      "ox":  -8.0, "oy":  12.0, "z": 0.0,  "fl": "1F蓝室闸口", "hp": 145.0},
     {"id": "hv_blue_2f",   "name": "哈夫克蓝室二楼兵", "role": "trooper", "lm": "poi_blue",         "ox":  12.0, "oy": -10.0, "z": 4.5,  "fl": "2F蓝室二楼", "hp": 105.0},
     {"id": "hv_cent_2f",   "name": "哈夫克离心机枪兵", "role": "heavy",   "lm": "poi_centrifuge",   "ox": -12.0, "oy":  10.0, "z": 4.5,  "fl": "2F离心二楼", "hp": 160.0},
-    {"id": "hv_black_1f",  "name": "哈夫克黑室特遣兵", "role": "trooper", "lm": "poi_black",        "ox":  14.0, "oy":  14.0, "z": 0.0,  "fl": "1F黑室机房", "hp": 110.0},
+    {"id": "hv_black_1f",  "name": "哈夫克黑室投弹兵", "role": "grenadier","lm": "poi_black",       "ox":  14.0, "oy":  14.0, "z": 0.0,  "fl": "1F黑室机房", "hp": 115.0},
     {"id": "hv_buoy_2f",   "name": "哈夫克浮力二楼狙", "role": "sniper",  "lm": "poi_buoyancy",     "ox": -14.0, "oy":  12.0, "z": 4.5,  "fl": "2F浮力栈道", "hp": 105.0},
     {"id": "hv_dorm_2f",   "name": "哈夫克宿舍哨兵",   "role": "trooper", "lm": "spawn_dorm",       "ox":  32.0, "oy":  28.0, "z": 4.5,  "fl": "2F宿舍阳台", "hp": 95.0},
     {"id": "hv_work_1f",   "name": "哈夫克试车间卫兵", "role": "trooper", "lm": "extract_dropbag",  "ox": -20.0, "oy": -18.0, "z": 0.0,  "fl": "1F试车间",   "hp": 105.0},
-    {"id": "hv_bridge_2f", "name": "哈夫克大桥火箭兵", "role": "heavy",   "lm": "ascension_take",   "ox":  14.0, "oy":  36.0, "z": 1.5,  "fl": "跨海大桥面", "hp": 145.0},
+    {"id": "hv_bridge_2f", "name": "哈夫克大桥火箭兵", "role": "rpg",     "lm": "ascension_take",   "ox":  14.0, "oy":  36.0, "z": 1.5,  "fl": "跨海大桥面", "hp": 145.0},
 ]
 
 
@@ -555,6 +555,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 dec = decide_action(ag, world, rng, provider=provider, playbooks=playbooks, cli_bin=cli_bin)
                 ag["action"] = dec["action"]
                 ag["posture"] = dec.get("posture", "stealth")
+                ag["ult_policy"] = dec.get("ult_policy", "cast_now")
                 ag["target_landmark"] = dec["target_landmark"]
                 ag["monologue"] = dec["monologue"]
                 tgt = landmarks.get(ag["target_landmark"], landmarks["poi_ceo"])
@@ -731,7 +732,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             world["skills"].append({"k": "nox_stealth", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "end_t": t + 6.0})
                         elif ag["operator"] == "威龙" and dist_m < 32:
                             world["skills"].append({"k": "vyron_dash", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "yaw": round(ag["yaw"],2), "end_t": t + 4.0})
-                        elif ag["operator"] == "乌鲁鲁" and ag["skill_cd"] <= 0:
+                        elif ag["operator"] == "乌鲁鲁" and ag["skill_cd"] <= 0 and (ag.get("ult_policy") != "hold_ambush" or dist_m <= 36.0):
                             ag["skill_cd"] = 18.0
                             world["skills"].append({"k": "uluru_missile", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(other["x"],1), "y2": round(other["y"],1), "end_t": t + 6.0})
                         band_m = str(min(80, int(round(dist_m / 10.0) * 10)))
@@ -808,8 +809,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 if f"hv_asc_wave_{k_idx}" not in {n["id"] for n in world["npcs"]}:
                     world["npcs"].append({
                         "id": f"hv_asc_wave_{k_idx}",
-                        "name": "哈夫克飞升突击兵",
-                        "role": "heavy" if k_idx == 0 else "shield",
+                        "name": "哈夫克飞升喷火兵" if k_idx == 0 else "哈夫克飞升火箭兵",
+                        "role": "flamer" if k_idx == 0 else "rpg",
                         "home_x": float(landmarks["extract_rocket"]["x"] + ox),
                         "home_y": float(landmarks["extract_rocket"]["y"] + oy),
                         "x": float(landmarks["extract_rocket"]["x"] + ox),
@@ -852,6 +853,23 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 npc["cd"] = 4.5
                 npc["yaw"] = math.atan2(nearest_op["y"] - npc["y"], nearest_op["x"] - npc["x"])
                 npc["firing_until"] = t + 1.8
+                # Haavk Elite Skill Casts: Flamethrower fire cone, RPG rocket, or Frag Grenade arc!
+                if npc["role"] == "flamer" and nearest_d < 42.0:
+                    world["skills"].append({
+                        "k": "haavk_flame", "owner": npc["id"],
+                        "x1": round(npc["x"], 1), "y1": round(npc["y"], 1),
+                        "x2": round(nearest_op["x"], 1), "y2": round(nearest_op["y"], 1),
+                        "z": round(npc["z_m"], 1), "end_t": t + 3.5
+                    })
+                elif npc["role"] in ("rpg", "grenadier"):
+                    sk_k = "haavk_rpg" if npc["role"] == "rpg" else "haavk_grenade"
+                    world["skills"].append({
+                        "k": sk_k, "owner": npc["id"],
+                        "x1": round(npc["x"], 1), "y1": round(npc["y"], 1),
+                        "x2": round(nearest_op["x"], 1), "y2": round(nearest_op["y"], 1),
+                        "z": round(nearest_op["z_m"], 1), "end_t": t + 3.5
+                    })
+
                 # Haavk guard fires warning/suppression burst; operator returns lethal fire!
                 world["tracers"].append({
                     "x1": round(npc["x"], 1), "y1": round(npc["y"], 1), "z1": round(npc["z_m"], 1),
