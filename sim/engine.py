@@ -268,6 +268,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "skill_cd": 0.0,
             "combat_cd": 0.0,
             "loot_cd": 0.0,
+            "firing_until": 0.0,
+            "healing_until": 0.0,
             "scan_active": False,
             "cement_cover_until": 0.0,
             "recent_sounds": [],
@@ -283,6 +285,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
         "smokes": [],
         "yellow_strikes": [],
         "tracers": [],
+        "skills": [],
         "cement_covers": [],
         "mandel": {
             "state": "locked",
@@ -362,6 +365,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             break
 
         world["tracers"] = []
+        world["skills"] = [sk for sk in world["skills"] if sk["end_t"] > t]
 
         if t >= 120.0 and world["mandel"]["state"] == "locked":
             world["mandel"]["state"] = "spawned"
@@ -464,6 +468,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 ag["hp"] = min(100.0, ag["hp"] + (52.0 if ag["operator"] == "蜂医" else 42.0))
                 ag["armor_dur"] = min(115.0, ag["armor_dur"] + 25.0)
                 ag["heal_cd"] = 10.0 if ag["operator"] == "蜂医" else 15.0
+                ag["healing_until"] = t + 3.6
+                if ag["operator"] == "蜂医":
+                    world["skills"].append({"k": "stinger_heal", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "end_t": t + 4.0})
                 low_line = ag["reactive_lines"].get("on_low_hp")
                 if low_line:
                     ag["monologue"] = low_line
@@ -548,6 +555,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     if ag["scan_skill"] and ag["skill_cd"] <= 0:
                         ag["skill_cd"] = 22.0
                         ag["scan_active"] = True
+                        scan_kind = "hackclaw_scan" if ag["operator"] == "骇爪" else "luna_recon"
+                        near_t = [[round(c["x"],1), round(c["y"],1), round(c.get("z_m",0),1)] for c in active_agents if c["id"] != ag["id"] and math.hypot(c["x"]-ag["x"], c["y"]-ag["y"]) < 180]
+                        world["skills"].append({"k": scan_kind, "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "z": round(ag["z_m"],1), "targets": near_t, "end_t": t + 10.0})
                         campers = [c for c in active_agents if c["id"] != ag["id"] and math.hypot(c["x"] - ag["x"], c["y"] - ag["y"]) < 130]
                         if campers:
                             names = "、".join(f"{c['display_name']}({c['operator']})" for c in campers)
@@ -618,6 +628,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             ag["skill_cd"] = 10.0
                             skill_tag = ag["skill_name"].split("+")[0].strip()
                             alive_tanks[0]["hp"] -= 135.0
+                            ag["firing_until"] = t + 2.5
+                            sk_map = {"威龙": "vyron_bomb", "露娜": "luna_volt", "红狼": "dwolf_cannon", "乌鲁鲁": "uluru_missile"}
+                            world["skills"].append({"k": sk_map.get(ag["operator"], "vyron_bomb"), "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(alive_tanks[0]["x"],1), "y2": round(alive_tanks[0]["y"],1), "end_t": t + 6.0})
                             world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "x2": round(alive_tanks[0]["x"], 1), "y2": round(alive_tanks[0]["y"], 1), "c": ag["color"]})
                             if alive_tanks[0]["hp"] <= 0:
                                 alive_tanks[0]["alive"] = False
@@ -643,6 +656,14 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     if dist_m <= 58.0 and nav.los(ag["x"], ag["y"], other["x"], other["y"], world["smokes"]):
                         ag["yaw"] = math.atan2(other["y"] - ag["y"], other["x"] - ag["x"])
                         ag["combat_cd"] = 5.5
+                        ag["firing_until"] = t + 3.2
+                        if ag["operator"] == "无名":
+                            world["skills"].append({"k": "nox_stealth", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "end_t": t + 6.0})
+                        elif ag["operator"] == "威龙" and dist_m < 32:
+                            world["skills"].append({"k": "vyron_dash", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "yaw": round(ag["yaw"],2), "end_t": t + 4.0})
+                        elif ag["operator"] == "乌鲁鲁" and ag["skill_cd"] <= 0:
+                            ag["skill_cd"] = 18.0
+                            world["skills"].append({"k": "uluru_missile", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(other["x"],1), "y2": round(other["y"],1), "end_t": t + 6.0})
                         band_m = str(min(80, int(round(dist_m / 10.0) * 10)))
                         ttk_ms = ag["weapon"]["ttk_ms"].get(band_m, 440.0)
 
@@ -710,6 +731,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "asc": {"st": asc["state"], "tm": round(asc["timer"], 1)},
             "boss": {"alive": boss["alive"], "hp": round(boss["hp"], 1), "tanks": sum(1 for tk in boss["tanks"] if tk["alive"])},
             "tracers": world["tracers"],
+            "skills": [{"k": sk["k"], "owner": sk.get("owner"), "x": sk.get("x"), "y": sk.get("y"), "z": sk.get("z",0), "x1": sk.get("x1"), "y1": sk.get("y1"), "x2": sk.get("x2"), "y2": sk.get("y2"), "targets": sk.get("targets",[])} for sk in world["skills"]],
+            "cements": [{"x": round(c["x"],1), "y": round(c["y"],1)} for c in world["cement_covers"]],
             "smokes": [{"x": round(s["x"], 1), "y": round(s["y"], 1), "r": s["r"]} for s in world["smokes"]],
             "strikes": [{"x": round(y2["x"], 1), "y": round(y2["y"], 1), "rem": round(y2["hit_t"] - t, 1)} for y2 in world["yellow_strikes"]],
             "agents": [
@@ -720,6 +743,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     "z": round(a["z_m"], 1),
                     "fl": a["floor_label"],
                     "yaw": round(a["yaw"], 2),
+                    "firing": a["firing_until"] > t,
+                    "healing": a["healing_until"] > t,
                     "hp": round(a["hp"], 1),
                     "arm": round(a["armor_dur"], 1),
                     "at": a["armor_tier"],

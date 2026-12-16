@@ -25,6 +25,16 @@ class DirectorHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path in ("/", "/director", "/director/"):
             self.path = "/web/delta_space_city_director.html"
             return super().do_GET()
+        if parsed.path == "/api/models":
+            op_dir = os.path.join(ROOT_DIR, "models", "operators")
+            ops = {}
+            if os.path.isdir(op_dir):
+                for fn in os.listdir(op_dir):
+                    if fn.endswith(".glb"):
+                        ops[fn[:-4]] = "/models/operators/" + fn
+            map_glb = "/models/map/space_city.glb" if os.path.isfile(os.path.join(ROOT_DIR, "models", "map", "space_city.glb")) else None
+            self._send_json({"operators": ops, "map": map_glb})
+            return
         if parsed.path == "/api/replays":
             files = sorted(glob.glob(os.path.join(ROOT_DIR, "replays", "*_replay.json")), key=os.path.getmtime, reverse=True)
             items = [{"name": os.path.basename(f), "path": "/replays/" + os.path.basename(f), "size": os.path.getsize(f)} for f in files]
