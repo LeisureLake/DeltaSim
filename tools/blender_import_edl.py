@@ -475,17 +475,48 @@ def sample_real_ground_z(px, py):
     return (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
 
 
-def resolve_sim_z_on_map(px, py, sim_z):
+def resolve_sim_z_on_map(px, py, sim_z, already_grounded=False):
     if not REAL_ELEV_CACHE.get("active"):
-        return float(sim_z)
+        return max(0.0, float(sim_z)) if already_grounded else float(sim_z)
     sz = float(sim_z)
     if sz < -20.0:
         return sz
-    base_z = sample_real_ground_z(px, py)
-    if float(py) > 1085.0 and float(px) < 710.0:
-        return base_z + max(0.0, sz - 1.4) * 0.78
-    blend = max(0.0, min(1.0, 1.0 - sz / 9.5))
-    return base_z * blend + sz
+    want_z = sz
+    if not already_grounded:
+        base_z = sample_real_ground_z(px, py)
+        if float(py) > 1085.0 and float(px) < 710.0:
+            want_z = base_z + max(0.0, sz - 1.4) * 0.78
+        else:
+            blend = max(0.0, min(1.0, 1.0 - sz / 9.5))
+            want_z = base_z * blend + sz
+
+    # Live downward Blender raycast against mounted map geometry (works for BOTH Proxy GLB and High-Res `.blend`!)
+    try:
+        scene = bpy.context.scene
+        deps = bpy.context.evaluated_depsgraph_get()
+        wx, wy, _ = map_xy_to_blender(px, py, 0.0)
+        is_rocket = (420 <= float(px) <= 630 and 1250 <= float(py) <= 1490)
+        is_ceo = (615 <= float(px) <= 760 and 695 <= float(py) <= 845)
+        max_wz = 15.4 if is_rocket else (13.5 if is_ceo else 9.4)
+        cands = []
+        cur_z = max_wz + 0.5
+        for _ in range(7):
+            hit, loc, norm, _, hobj, _ = scene.ray_cast(deps, (wx, wy, cur_z), (0.0, 0.0, -1.0), distance=cur_z + 10.0)
+            if not hit:
+                break
+            is_map = hobj and ("RoofsCutaway" not in hobj.name) and (
+                hobj.get("is_map_geometry") or (hobj.parent and hobj.parent.get("is_map_geometry"))
+            )
+            if is_map and abs(norm.z) >= 0.54 and -4.5 <= loc.z <= max_wz:
+                cands.append(float(loc.z))
+            cur_z = loc.z - 0.28
+            if cur_z < -5.0:
+                break
+        if cands:
+            return min(cands, key=lambda fz: abs(fz - want_z))
+    except Exception:
+        pass
+    return want_z
 
 
 MAP_KEYWORDS_BL = ("space_city", "spacecity", "map", "航天", "基地", "熟图", "场景", "hangtian", "umap")
@@ -676,7 +707,7 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img, cli_args=None):
 
     # Coastal Ocean Surround Plane
     mat_ocean = make_mat("Mat_SpaceCity_Ocean", "#061523", roughness=0.16, metallic=0.35, noise_bump=0.22)
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, -0.35))
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, -6.5))
     ocean = bpy.context.active_object
     ocean.name = "SpaceCity_Ocean"
     ocean.scale = (1800.0, 1800.0, 1.0)
@@ -709,17 +740,48 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img, cli_args=None):
                 po.parent = proxy_root
 
     if not (highres_map and os.path.isfile(highres_map)):
-        # 1:1 Aerial-Textured Space City Terrain Ground
+        # 1:1 Aerial-Textured Space City Terrain Ground (3D Deformed Relief so -1.9m coastal roads are never buried!)
         mat_ground = make_ground_image_mat(base_map_img)
-        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, 0.0))
-        grd = bpy.context.active_object
-        grd.name = "SpaceCity_AerialGround"
-        for v in grd.data.vertices:
-            v.co.x *= map_w_m
-            v.co.y *= map_h_m
-        grd.data.update()
-        grd.data.materials.append(mat_ground)
-        link_exclusively(grd, col)
+        ed_relief = REAL_ELEV_CACHE.get("data") if REAL_ELEV_CACHE.get("active") else None
+        tp_dm = ed_relief.get("terrain_plane_decimeters") if ed_relief else None
+        if tp_dm:
+            gw_r, gh_r = len(tp_dm[0]), len(tp_dm)
+            g_verts, g_uvs, g_faces = [], [], []
+            for r_i in range(gh_r):
+                v_frac = r_i / float(gh_r - 1)
+                py_r = v_frac * 1850.0
+                wy_r = -(py_r - 925.0) / px_per_m
+                for c_i in range(gw_r):
+                    u_frac = c_i / float(gw_r - 1)
+                    px_r = u_frac * 1400.0
+                    wx_r = (px_r - 700.0) / px_per_m
+                    wz_r = float(tp_dm[r_i][c_i]) * 0.1
+                    g_verts.append((wx_r, wy_r, wz_r))
+                    g_uvs.append((u_frac, 1.0 - v_frac))
+            for r_i in range(gh_r - 1):
+                for c_i in range(gw_r - 1):
+                    i0 = r_i * gw_r + c_i
+                    g_faces.append((i0, i0 + 1, i0 + gw_r + 1, i0 + gw_r))
+            g_mesh = bpy.data.meshes.new("SpaceCity_AerialGround_Mesh")
+            g_mesh.from_pydata(g_verts, [], g_faces)
+            uv_lay = g_mesh.uv_layers.new(name="UVMap")
+            for poly in g_mesh.polygons:
+                for li, vi in zip(poly.loop_indices, poly.vertices):
+                    uv_lay.data[li].uv = g_uvs[vi]
+            g_mesh.update()
+            grd = bpy.data.objects.new("SpaceCity_AerialGround", g_mesh)
+            grd.data.materials.append(mat_ground)
+            col.objects.link(grd)
+        else:
+            bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, 0.0))
+            grd = bpy.context.active_object
+            grd.name = "SpaceCity_AerialGround"
+            for v in grd.data.vertices:
+                v.co.x *= map_w_m
+                v.co.y *= map_h_m
+            grd.data.update()
+            grd.data.materials.append(mat_ground)
+            link_exclusively(grd, col)
 
         mat_bldg = make_mat("Mat_SpaceCity_Concrete", "#263241", roughness=0.74, metallic=0.12, noise_bump=0.28)
         mat_core = make_mat("Mat_SpaceCity_CoreTower", "#2d3f58", roughness=0.52, metallic=0.32, noise_bump=0.18)
@@ -1445,6 +1507,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
     }
     state_history = {ag["id"]: [] for ag in replay["roster"]}
     frames = replay["frames"]
+    is_grounded_rep = bool(replay.get("grounded_v35"))
 
     def sample_pair(sim_t):
         if not frames:
@@ -1541,7 +1604,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 px = a0["x"] + (a1["x"] - a0["x"]) * alpha
                 py = a0["y"] + (a1["y"] - a0["y"]) * alpha
                 pz_raw = float(a0.get("z", 0.0)) + (float(a1.get("z", 0.0)) - float(a0.get("z", 0.0))) * alpha
-                pz = resolve_sim_z_on_map(px, py, pz_raw)
+                pz = resolve_sim_z_on_map(px, py, pz_raw, already_grounded=is_grounded_rep)
                 wx, wy, wz = map_xy_to_blender(px, py, pz if alive else -45.0, px_per_m)
                 agent_world[aid] = (wx, wy, wz)
 
@@ -1617,7 +1680,7 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 nalive = n0.get("alive", True)
                 npx = n0["x"] + (n1["x"] - n0["x"]) * alpha
                 npy = n0["y"] + (n1["y"] - n0["y"]) * alpha
-                npz = resolve_sim_z_on_map(npx, npy, float(n0.get("z", 0.0)))
+                npz = resolve_sim_z_on_map(npx, npy, float(n0.get("z", 0.0)), already_grounded=is_grounded_rep)
                 nwx, nwy, nwz = map_xy_to_blender(npx, npy, npz if nalive else -48.0, px_per_m)
                 nrig["root"].location = (nwx, nwy, nwz)
                 nrig["root"].rotation_euler = (0.0, 0.0, -float(n0.get("yaw", 0.0)) - math.pi / 2.0)
