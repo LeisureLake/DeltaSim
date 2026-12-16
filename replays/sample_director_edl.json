@@ -1,0 +1,163 @@
+{
+  "project": "DeltaSim_SpaceCity_7AI",
+  "fps": 60,
+  "total_shots": 13,
+  "shots": [
+    {
+      "id": "shot_01",
+      "label": "Qwen-Max(乌鲁鲁) 用爆炸技能炸毁德穆兰无敌遥控战车",
+      "sim_time": [
+        54.0,
+        68.0
+      ],
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_02",
+      "label": "德穆兰遥控战车黄烟导弹炸伤 GPT-Omni(红狼)！",
+      "sim_time": [
+        80.0,
+        94.0
+      ],
+      "mode": "3p_follow",
+      "target": "gpt_dwolf",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_03",
+      "label": "Qwen-Max(乌鲁鲁) 摸出大红【笔记本电脑】(+2,6",
+      "sim_time": [
+        114.0,
+        128.0
+      ],
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_04",
+      "label": "DeepSeek-R1(威龙) 拾取了【曼德尔砖】！红菱标记",
+      "sim_time": [
+        144.0,
+        158.0
+      ],
+      "mode": "3p_follow",
+      "target": "deepseek_vyron",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_05",
+      "label": "Gemini-Pro(露娜) 摸出大红【笔记本电脑】(+2,",
+      "sim_time": [
+        164.0,
+        178.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_06",
+      "label": "Claude-Opus(骇爪) 在【喷泉南破译站】启动曼德尔",
+      "sim_time": [
+        194.0,
+        208.0
+      ],
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_07",
+      "label": "Claude-Opus(骇爪) 用 SR25 淘汰 Qwen",
+      "sim_time": [
+        216.0,
+        230.0
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 75,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_08",
+      "label": "Gemini-Pro(露娜) 偷家截胡曼德尔砖！破译总时长缩",
+      "sim_time": [
+        248.0,
+        262.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_09",
+      "label": "Claude-Opus(骇爪) 用 SR25 淘汰 Doub",
+      "sim_time": [
+        296.0,
+        310.0
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 75,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_10",
+      "label": "双闸合闸！喷泉桥下直升机撤离点开启 5 分钟倒计时！",
+      "sim_time": [
+        316.0,
+        330.0
+      ],
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_11",
+      "label": "Gemini-Pro(露娜) 成功守住并破译【曼德尔砖】！保",
+      "sim_time": [
+        404.0,
+        418.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_12",
+      "label": "Gemini-Pro(露娜) 摸出大红【军用电台】(+1,1",
+      "sim_time": [
+        562.0,
+        576.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_13",
+      "label": "Claude-Opus(骇爪) 乘双闸直升机成功带出 3,0",
+      "sim_time": [
+        616.0,
+        624.0
+      ],
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    }
+  ]
+}

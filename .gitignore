@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & Environment
+.env
+.env.local
+
+# macOS
+.DS_Store
+
+# Blender & Rendered Frames
+renders/
+*.blend1
+*.mp4
+*.webm
