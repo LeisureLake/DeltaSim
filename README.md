@@ -41,3 +41,7 @@
      --models-dir models/ \
      --out-dir renders/ --render
    ```
+
+## 下一步开发路线图（v3.0）
+
+关于 **航天基地 3D 场景还原**、**Blender 实机级渲染管线升级** 与 **职业赛 OB 转播剪辑包装** 的完整方案与分步执行清单，请查看 [ROADMAP_V3.md](ROADMAP_V3.md)。
