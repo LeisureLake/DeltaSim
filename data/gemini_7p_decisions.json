@@ -1,0 +1,160 @@
+{
+  "experiment": "7-Gemini Solo-vs-All Zero-Persona Space City Trial (2026-12-15)",
+  "model": "Gemini (7 isolated independent agent instances with strict fog-of-war)",
+  "players": {
+    "deepseek_vyron": {
+      "slot_label": "Gemini-Alpha",
+      "player_id": "player_1_vyron",
+      "strategy_title": "秒老太洗总裁拉双闸",
+      "retreat_hp_threshold": 48,
+      "chase_gunshot_prob": 0.38,
+      "hunt_boss_desmoulins": true,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ignore",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_garden", "posture": "rush", "thought": "一号位喷气直扑花园，磁吸炸战车秒老太，红卡先锁安全箱！"},
+        {"phase": "mid_3_9m", "target": "poi_ceo", "posture": "ambush", "thought": "刷卡搜空总裁室，卡四楼近距拐角靠K416高射速收过路费。"},
+        {"phase": "extract_9_15m", "target": "switch_centrifuge", "posture": "pull_switch", "thought": "满包肥货绝不丢包，顺路拉离心与蓝室双闸，逼残局对手露头。"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "K416不上桥拼远狙，借掩体喷气进直升机稳带满包撤离！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞安全箱！这把就算原地成盒也是血赚不亏！",
+        "on_kill": "十米贴脸跟K416拼射速？好枪好甲全归我了！",
+        "on_low_hp": "五甲被打穿了！赶紧动力推进拉拐角打药修甲！",
+        "on_ascension_alert": "有人大桥开飞升吸走全场火力，正好掩护我坐飞机！"
+      }
+    },
+    "claude_hackclaw": {
+      "slot_label": "Gemini-Beta",
+      "player_id": "player_2_hackclaw",
+      "strategy_title": "架桥控高扫迹稳撤",
+      "retreat_hp_threshold": 55,
+      "chase_gunshot_prob": 0.35,
+      "hunt_boss_desmoulins": false,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ambush_decoder",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_ctrl_in", "posture": "ambush", "thought": "出生贴脸抢中控露台摸金，开扫防偷，SR25架死中控桥！"},
+        {"phase": "mid_3_9m", "target": "poi_ceo", "posture": "stealth", "thought": "屏蔽区靠破译器扫老六轨迹，静步摸上总裁四楼搜大红架高台。"},
+        {"phase": "extract_9_15m", "target": "switch_blue", "posture": "pull_switch", "thought": "五十万满改枪绝不丢包，大招排清蓝室闸点老六再拉闸等飞机。"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "闪光器排点架死抢机仔，保住五十万神枪满包肥货登机！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "卧槽出大红了！秒塞三乘三裤裆，这把血赚不亏！",
+        "on_kill": "M62双发瞬秒！谢谢老板送来的满包快递！",
+        "on_low_hp": "五甲被打碎了！甩闪光器封路，赶紧拉远修甲！",
+        "on_ascension_alert": "有人接飞升？小心是集装箱顶架狙钓鱼，不吃这饵！"
+      }
+    },
+    "gemini_luna": {
+      "slot_label": "Gemini-Gamma",
+      "player_id": "player_3_luna",
+      "strategy_title": "电箭斩首锁红控双闸",
+      "retreat_hp_threshold": 48,
+      "chase_gunshot_prob": 0.35,
+      "hunt_boss_desmoulins": true,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ambush_decoder",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_garden", "posture": "rush", "thought": "侦察箭排西门，电击箭秒战车速刷德穆兰，红卡先塞安全箱！"},
+        {"phase": "mid_3_9m", "target": "poi_ceo", "posture": "stealth", "thought": "拿红卡摸上总裁室吃大红，侦察箭封门，M7高台架死过路肥羊。"},
+        {"phase": "extract_9_15m", "target": "switch_centrifuge", "posture": "pull_switch", "thought": "满包战利品绝不丢包，侦察箭探路拉离心闸，卡中远距离压制。"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "电击箭逼出蹲撤离点的老六，M7架死喷泉桥下，全包上飞机！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞安全箱锁死收益！这把就算原地成盒也稳赚不赔！",
+        "on_kill": "侦察箭早扫到你了还敢蹲？多谢老铁送来的满包肥货！",
+        "on_low_hp": "五甲碎了！往门口扎根电箭封路，赶紧拉远打药修甲！",
+        "on_ascension_alert": "有人开飞升吸走全场火力？正好浑水摸鱼稳走直升机！"
+      }
+    },
+    "gpt_dwolf": {
+      "slot_label": "Gemini-Delta",
+      "player_id": "player_4_dwolf",
+      "strategy_title": "封烟斩德穆兰拉闸撤",
+      "retreat_hp_threshold": 45,
+      "chase_gunshot_prob": 0.68,
+      "hunt_boss_desmoulins": true,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ambush_decoder",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_buoyancy", "posture": "rush", "thought": "开外骨骼绕南道直插浮力室，六甲巨浪室内贴脸谁来谁死！"},
+        {"phase": "mid_3_9m", "target": "poi_garden", "posture": "rush", "thought": "封烟挡狙、三连手炮炸战车秒德穆兰，185万红卡塞安全箱！"},
+        {"phase": "extract_9_15m", "target": "switch_centrifuge", "posture": "pull_switch", "thought": "借屏蔽区掩护统治核心房，拉下离心与蓝室双闸保满包收益。"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "绝不去大桥挨远狙，铺烟卡死喷泉桥下视野，坐直升机肥肥撤离！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞安全箱锁死底裤！这把就算成盒也血赚了！",
+        "on_kill": "外骨骼回口血，六甲巨浪贴脸你也敢接？装备拿来！",
+        "on_low_hp": "甲碎了！脚下封烟开外骨骼拉进死角打药修甲！",
+        "on_ascension_alert": "大桥必有老六架狙，巨浪手短不凑热闹，趁乱坐飞机！"
+      }
+    },
+    "qwen_uluru": {
+      "slot_label": "Gemini-Epsilon",
+      "player_id": "player_5_uluru",
+      "strategy_title": "巡飞斩首假飞升堵桥",
+      "retreat_hp_threshold": 45,
+      "chase_gunshot_prob": 0.25,
+      "hunt_boss_desmoulins": true,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ambush_decoder",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_garden", "posture": "rush", "thought": "六头不怕栓狙，过桥巡飞弹炸车速刷德穆兰，红卡塞安全箱！"},
+        {"phase": "mid_3_9m", "target": "poi_blue", "posture": "ambush", "thought": "转进蓝室搜刮并卡死走廊，大弹链PKM架点收过路费。"},
+        {"phase": "extract_9_15m", "target": "switch_blue", "posture": "camp_switch", "thought": "速凝掩体架死蓝室闸口，专等肥羊来拉直升机闸送快递！"},
+        {"phase": "endgame_15m_plus", "target": "bridge_camp", "posture": "fake_ascension_camp", "thought": "假接飞升骗全图来冲桥，爬集装箱顶巡飞弹加机枪清场！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞安全箱！这把就算原地成盒也血赚不亏！",
+        "on_kill": "敢冲乌鲁鲁的机枪桥？背包里的货我全笑纳了！",
+        "on_low_hp": "秒封速凝掩体断后！先缩掩体后打药修甲再反打！",
+        "on_ascension_alert": "敢抢我的主场开飞升？桥头架死，替我打工守怪吧！"
+      }
+    },
+    "kimi_nox": {
+      "slot_label": "Gemini-Zeta",
+      "player_id": "player_6_nox",
+      "strategy_title": "弃桥潜蓝黑盒老六流",
+      "retreat_hp_threshold": 52,
+      "chase_gunshot_prob": 0.38,
+      "hunt_boss_desmoulins": false,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ambush_decoder",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_blue", "posture": "stealth", "thought": "牢大出生绝不过吊桥挨狙，贴东管道静步潜入蓝室先吃第一口。"},
+        {"phase": "mid_3_9m", "target": "poi_black", "posture": "ambush", "thought": "借屏蔽区卡黑室近战死角，开静默配巨浪贴脸瞬间融化过路肥羊。"},
+        {"phase": "extract_9_15m", "target": "switch_blue", "posture": "camp_switch", "thought": "卡死蓝室闸口阴拉闸满包仔扒他五甲，再择机拉闸保整包收益。"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "巨浪打不了大桥远架，开静默屏蔽扫描稳登直升机全包落袋为安。"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞安全箱锁死！这把就算躺了也是血赚底裤。",
+        "on_kill": "巨浪贴脸你也敢接？好甲好货全扒走，谢老板送包！",
+        "on_low_hp": "四甲太脆秒碎！赶紧开静默消脚步钻死角打药修甲。",
+        "on_ascension_alert": "全去大桥火并吧，核心区空了正好让我安心满包撤离。"
+      }
+    },
+    "doubao_stinger": {
+      "slot_label": "Gemini-Eta",
+      "player_id": "player_7_stinger",
+      "strategy_title": "黑蓝偷金混烟抢丢包",
+      "retreat_hp_threshold": 58,
+      "chase_gunshot_prob": 0.12,
+      "hunt_boss_desmoulins": false,
+      "sabotage_jammer": false,
+      "contest_mandelbrick": "ignore",
+      "phase_plan": [
+        {"phase": "opening_0_3m", "target": "poi_black", "posture": "stealth", "thought": "牢三落地静步摸进黑室，好货先塞安全箱，四甲鼠鼠绝不漏脚步。"},
+        {"phase": "mid_3_9m", "target": "poi_blue", "posture": "stealth", "thought": "趁猛攻哥在总裁火拼，偷摸蓝室塞满胸挂，遇人拉长烟立刻溜。"},
+        {"phase": "extract_9_15m", "target": "extract_dropbag", "posture": "rush_dropbag", "thought": "九分钟一到铺长烟直冲试车间，抢走全场唯一丢包撤名额！"},
+        {"phase": "endgame_15m_plus", "target": "extract_heli", "posture": "extract_heli", "thought": "万一丢包被抢就等别人拉双闸，读秒封长烟混上直升机！"}
+      ],
+      "reactive_lines": {
+        "on_big_red": "秒塞裤裆三乘三！这把就算原地成盒也血赚百万了！",
+        "on_kill": "四甲M4也能偷死猛攻哥？封烟光速换甲舔包撤！",
+        "on_low_hp": "四甲果然纸糊的！无人机拉长烟扎激素枪快跑！",
+        "on_ascension_alert": "全去大桥卷飞升吧，没人盯喷泉正好方便我混烟偷撤！"
+      }
+    }
+  }
+}

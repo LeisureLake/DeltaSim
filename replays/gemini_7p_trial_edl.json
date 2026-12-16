@@ -1,0 +1,199 @@
+{
+  "project": "DeltaSim_SpaceCity_7Gemini",
+  "fps": 60,
+  "total_shots": 16,
+  "shots": [
+    {
+      "id": "shot_01",
+      "label": "本机 7-Gemini 独立子代理盲测局启动！零共享视野，7位 ",
+      "sim_time": [
+        0.0,
+        8.0
+      ],
+      "mode": "3p_follow",
+      "target": "deepseek_vyron",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_02",
+      "label": "Gemini-Gamma(露娜) 释放【电击箭矢】炸毁德穆兰无敌",
+      "sim_time": [
+        42.0,
+        56.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_03",
+      "label": "德穆兰无敌战车黄烟导弹炸伤 Gemini-Gamma(露娜)！",
+      "sim_time": [
+        58.0,
+        72.0
+      ],
+      "mode": "3p_follow",
+      "target": "gemini_luna",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_04",
+      "label": "[2F中控露台高打低] Gemini-Beta(骇爪) 用 SR",
+      "sim_time": [
+        84.0,
+        98.0
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 75,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_05",
+      "label": "Gemini-Eta(蜂医) 摸出大红【军用电台】(+1,139",
+      "sim_time": [
+        120.0,
+        134.0
+      ],
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_06",
+      "label": "Gemini-Eta(蜂医) 摸出大红【复苏呼吸机】(+7,05",
+      "sim_time": [
+        194.0,
+        208.0
+      ],
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_07",
+      "label": "Gemini-Beta(骇爪) 用 SR25 淘汰 Gemini",
+      "sim_time": [
+        254.0,
+        268.0
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 75,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_08",
+      "label": "Gemini-Epsilon(乌鲁鲁) 摸出大红【动力电池组】(",
+      "sim_time": [
+        340.0,
+        354.0
+      ],
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_09",
+      "label": "Gemini-Eta(蜂医) 摸出大红【高级咖啡豆】(+1,49",
+      "sim_time": [
+        484.0,
+        498.0
+      ],
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_10",
+      "label": "Gemini-Eta(蜂医) 摸出大红【军用电台】(+1,139",
+      "sim_time": [
+        532.0,
+        546.0
+      ],
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_11",
+      "label": "Gemini-Epsilon(乌鲁鲁) 在【蓝室一楼拉闸】浇筑速",
+      "sim_time": [
+        554.0,
+        568.0
+      ],
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_12",
+      "label": "蓝室+离心双闸合闸！喷泉桥下直升机开启倒计时！",
+      "sim_time": [
+        626.0,
+        640.0
+      ],
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_13",
+      "label": "Gemini-Beta(骇爪) 乘双闸直升机满包撤离！总收益 3",
+      "sim_time": [
+        886.0,
+        900.0
+      ],
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_14",
+      "label": "15:20 到点！发射区大桥【飞升者行动】开放接取！",
+      "sim_time": [
+        914.0,
+        928.0
+      ],
+      "mode": "free_spline",
+      "target": "deepseek_vyron",
+      "fov": 55,
+      "zone": "launch_bridge"
+    },
+    {
+      "id": "shot_15",
+      "label": "全图震屏阳谋！Gemini-Epsilon(乌鲁鲁) 假接飞升不",
+      "sim_time": [
+        990.0,
+        1004.0
+      ],
+      "mode": "free_spline",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "launch_bridge"
+    },
+    {
+      "id": "shot_16",
+      "label": "Gemini-Epsilon(乌鲁鲁) 搭乘飞升火箭极限升空撤离",
+      "sim_time": [
+        1290.0,
+        1298.0
+      ],
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    }
+  ]
+}
