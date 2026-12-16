@@ -111,87 +111,212 @@ def pip(x, y, poly):
 
 
 class SpaceCityNavGrid:
-    def __init__(self, data, step=16):
-        self.step = step
+    DIRS = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+            (-1, -1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (1, 1, 1.4142)]
+    DIR_BIT = {(-1, 0): 1, (1, 0): 2, (0, -1): 4, (0, 1): 8,
+               (-1, -1): 16, (1, -1): 32, (-1, 1): 64, (1, 1): 128}
+
+    def __init__(self, data, step=5):
+        import base64
         self.w = data["size"]["w"]
         self.h = data["size"]["h"]
-        self.gw = self.w // step + 1
-        self.gh = self.h // step + 1
-        border = data["border"]
-        buildings = data["buildings"]
-        waters = data["waters"]
-        self.grid = [[False] * self.gw for _ in range(self.gh)]
-        for gy in range(self.gh):
-            py = gy * step
-            for gx in range(self.gw):
-                px = gx * step
-                if not pip(px, py, border):
+        elev_path = os.path.join(ROOT_DIR, "data", "space_city_real_elevation.json")
+        self.mask = None
+        if os.path.isfile(elev_path):
+            ed = json.load(open(elev_path, encoding="utf-8"))
+            if "nav3d_rle_b64" in ed:
+                self.step = int(ed["nav3d_step"])
+                self.gw = int(ed["nav3d_gw"])
+                self.gh = int(ed["nav3d_gh"])
+                raw_rle = base64.b64decode(ed["nav3d_rle_b64"])
+                out = bytearray()
+                for i in range(0, len(raw_rle), 2):
+                    out.extend([raw_rle[i + 1]] * raw_rle[i])
+                self.mask = bytes(out)
+        if self.mask is None:
+            self.step = 16
+            self.gw = self.w // self.step + 1
+            self.gh = self.h // self.step + 1
+            border, buildings, waters = data["border"], data["buildings"], data["waters"]
+            g = [[False] * self.gw for _ in range(self.gh)]
+            for gy in range(self.gh):
+                py = gy * self.step
+                for gx in range(self.gw):
+                    px = gx * self.step
+                    if pip(px, py, border) and not any(pip(px, py, b) for b in buildings) and not any(pip(px, py, w) for w in waters):
+                        g[gy][gx] = True
+            m = bytearray(self.gw * self.gh)
+            for gy in range(self.gh):
+                for gx in range(self.gw):
+                    if not g[gy][gx]:
+                        continue
+                    bits = 0
+                    for di, (dx, dy, _) in enumerate(self.DIRS):
+                        nx, ny = gx + dx, gy + dy
+                        if 0 <= nx < self.gw and 0 <= ny < self.gh and g[ny][nx]:
+                            bits |= (1 << di)
+                    m[gy * self.gw + gx] = bits
+            self.mask = bytes(m)
+
+    def snap_cell(self, x, y):
+        gx = max(0, min(self.gw - 1, int(round(x / self.step))))
+        gy = max(0, min(self.gh - 1, int(round(y / self.step))))
+        if self.mask[gy * self.gw + gx] > 0:
+            return gx, gy
+        best_d, best = 1e9, (gx, gy)
+        for r in range(1, 26):
+            found = False
+            for dy in range(-r, r + 1):
+                ny = gy + dy
+                if ny < 0 or ny >= self.gh:
                     continue
-                if any(pip(px, py, b) for b in buildings):
-                    continue
-                if any(pip(px, py, w) for w in waters):
-                    continue
-                self.grid[gy][gx] = True
+                for dx in range(-r, r + 1):
+                    if abs(dx) != r and abs(dy) != r:
+                        continue
+                    nx = gx + dx
+                    if 0 <= nx < self.gw and self.mask[ny * self.gw + nx] > 0:
+                        d = (nx * self.step - x) ** 2 + (ny * self.step - y) ** 2
+                        if d < best_d:
+                            best_d, best, found = d, (nx, ny), True
+            if found:
+                return best
+        return best
+
+    def snap_xy(self, x, y):
+        gx, gy = self.snap_cell(x, y)
+        return float(gx * self.step), float(gy * self.step)
+
+    def can_direct_walk(self, x1, y1, x2, y2):
+        dist = math.hypot(x2 - x1, y2 - y1)
+        if dist < 0.5:
+            gx, gy = max(0, min(self.gw - 1, int(round(x1 / self.step)))), max(0, min(self.gh - 1, int(round(y1 / self.step))))
+            return self.mask[gy * self.gw + gx] > 0
+        n_sub = max(2, int(math.ceil(dist / (self.step * 0.45))))
+        pgx = max(0, min(self.gw - 1, int(round(x1 / self.step))))
+        pgy = max(0, min(self.gh - 1, int(round(y1 / self.step))))
+        if self.mask[pgy * self.gw + pgx] == 0:
+            return False
+        for i in range(1, n_sub + 1):
+            u = i / n_sub
+            cgx = max(0, min(self.gw - 1, int(round((x1 + (x2 - x1) * u) / self.step))))
+            cgy = max(0, min(self.gh - 1, int(round((y1 + (y2 - y1) * u) / self.step))))
+            if cgx == pgx and cgy == pgy:
+                continue
+            dx, dy = cgx - pgx, cgy - pgy
+            bit = self.DIR_BIT.get((dx, dy), 0)
+            if bit == 0 or not (self.mask[pgy * self.gw + pgx] & bit):
+                return False
+            pgx, pgy = cgx, cgy
+        return True
+
+    def clamp_step(self, x0, y0, x1, y1):
+        if self.can_direct_walk(x0, y0, x1, y1):
+            return x1, y1, True
+        if self.can_direct_walk(x0, y0, x1, y0):
+            return x1, y0, False
+        if self.can_direct_walk(x0, y0, x0, y1):
+            return x0, y1, False
+        return x0, y0, False
 
     def los(self, x1, y1, x2, y2, smokes):
         dist = math.hypot(x2 - x1, y2 - y1)
-        if dist < 8:
+        if dist < 7.0:
             return True
         for sm in smokes:
             dx, dy = x2 - x1, y2 - y1
             t = max(0.0, min(1.0, ((sm["x"] - x1) * dx + (sm["y"] - y1) * dy) / (dist * dist)))
-            cx, cy = x1 + t * dx, y1 + t * dy
-            if math.hypot(cx - sm["x"], cy - sm["y"]) < sm["r"]:
+            if math.hypot(x1 + t * dx - sm["x"], y1 + t * dy - sm["y"]) < sm["r"]:
                 return False
-        steps = max(2, int(dist // 16))
-        for i in range(1, steps):
-            u = i / steps
-            px, py = x1 + (x2 - x1) * u, y1 + (y2 - y1) * u
-            gx, gy = int(round(px / self.step)), int(round(py / self.step))
-            if 0 <= gx < self.gw and 0 <= gy < self.gh and not self.grid[gy][gx]:
-                return False
-        return True
+        return self.can_direct_walk(x1, y1, x2, y2)
 
     def astar(self, sx, sy, tx, ty):
-        sgx = max(0, min(self.gw - 1, int(round(sx / self.step))))
-        sgy = max(0, min(self.gh - 1, int(round(sy / self.step))))
-        tgx = max(0, min(self.gw - 1, int(round(tx / self.step))))
-        tgy = max(0, min(self.gh - 1, int(round(ty / self.step))))
+        sgx, sgy = self.snap_cell(sx, sy)
+        tgx, tgy = self.snap_cell(tx, ty)
         if (sgx, sgy) == (tgx, tgy):
-            return [(tx, ty)]
-        pq = [(0.0, sgx, sgy)]
-        g_cost = {(sgx, sgy): 0.0}
+            return [(float(tgx * self.step), float(tgy * self.step))]
+        gw = self.gw
+        start_i = sgy * gw + sgx
+        goal_i = tgy * gw + tgx
+        pq = [(0.0, start_i)]
+        g_cost = {start_i: 0.0}
         parent = {}
-        dirs = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
-                (-1, -1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (1, 1, 1.414)]
-        best_node = (sgx, sgy)
+        best_i = start_i
         best_h = math.hypot(tgx - sgx, tgy - sgy)
+        mask = self.mask
+        dirs = self.DIRS
         iters = 0
-        while pq and iters < 2600:
+        while pq and iters < 48000:
             iters += 1
-            _, cx, cy = heapq.heappop(pq)
-            if (cx, cy) == (tgx, tgy):
-                best_node = (cx, cy)
+            _, cur_i = heapq.heappop(pq)
+            if cur_i == goal_i:
+                best_i = cur_i
                 break
-            for dx, dy, c in dirs:
+            m = mask[cur_i]
+            if m == 0:
+                continue
+            cx, cy = cur_i % gw, cur_i // gw
+            cg = g_cost[cur_i]
+            for di in range(8):
+                if not (m & (1 << di)):
+                    continue
+                dx, dy, c = dirs[di]
                 nx, ny = cx + dx, cy + dy
-                if 0 <= nx < self.gw and 0 <= ny < self.gh and self.grid[ny][nx]:
-                    ng = g_cost[(cx, cy)] + c
-                    if ng < g_cost.get((nx, ny), 1e9):
-                        g_cost[(nx, ny)] = ng
-                        parent[(nx, ny)] = (cx, cy)
-                        h = math.hypot(tgx - nx, tgy - ny)
-                        if h < best_h:
-                            best_h = h
-                            best_node = (nx, ny)
-                        heapq.heappush(pq, (ng + h * 1.15, nx, ny))
-        path = []
-        cur = best_node
-        while cur in parent:
-            path.append((cur[0] * self.step, cur[1] * self.step))
-            cur = parent[cur]
-        path.reverse()
-        return path[::2] + [(best_node[0] * self.step, best_node[1] * self.step)]
+                ni = ny * gw + nx
+                ng = cg + c
+                if ng < g_cost.get(ni, 1e9):
+                    g_cost[ni] = ng
+                    parent[ni] = cur_i
+                    adx, ady = abs(tgx - nx), abs(tgy - ny)
+                    h = (adx + ady) + (1.4142 - 2.0) * min(adx, ady)
+                    if h < best_h:
+                        best_h = h
+                        best_i = ni
+                    heapq.heappush(pq, (ng + h * 1.12, ni))
+        nodes = []
+        ci = best_i
+        while ci in parent:
+            nodes.append((ci % gw, ci // gw))
+            ci = parent[ci]
+        nodes.reverse()
+        if not nodes:
+            return [(float(sgx * self.step), float(sgy * self.step))]
+        # Collinear-only run compression: NEVER cuts wall corners or doorway frames!
+        pruned = []
+        px, py = sgx, sgy
+        for i, (nx, ny) in enumerate(nodes):
+            if i + 1 < len(nodes):
+                nnx, nny = nodes[i + 1]
+                if (nx - px, ny - py) == (nnx - nx, nny - ny):
+                    px, py = nx, ny
+                    continue
+            pruned.append((float(nx * self.step), float(ny * self.step)))
+            px, py = nx, ny
+        return pruned
+
+    def advance_along_path(self, x, y, path, move_dist, cur_yaw):
+        rem = move_dist
+        cx, cy, yaw = float(x), float(y), cur_yaw
+        while rem > 1e-4 and path:
+            wx, wy = path[0]
+            dx, dy = wx - cx, wy - cy
+            d = math.hypot(dx, dy)
+            if d <= 1e-4:
+                path.pop(0)
+                continue
+            yaw = math.atan2(dy, dx)
+            if d <= rem:
+                nx, ny, ok = self.clamp_step(cx, cy, wx, wy)
+                cx, cy = nx, ny
+                rem -= d
+                path.pop(0)
+                if not ok:
+                    break
+            else:
+                tx, ty = cx + (dx / d) * rem, cy + (dy / d) * rem
+                nx, ny, _ = self.clamp_step(cx, cy, tx, ty)
+                cx, cy = nx, ny
+                rem = 0.0
+        return cx, cy, yaw
 
 
 def smart_insert_loot(ag, item_obj):
@@ -294,8 +419,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "retreat_hp": pb["retreat_hp_threshold"] if pb else 48,
             "chase_prob": pb["chase_gunshot_prob"] if pb else 0.35,
             "reactive_lines": pb.get("reactive_lines", {}) if pb else {},
-            "x": float(sp["x"]),
-            "y": float(sp["y"]),
+            "x": nav.snap_xy(sp["x"], sp["y"])[0],
+            "y": nav.snap_xy(sp["x"], sp["y"])[1],
             "z_m": 0.0,
             "floor_label": "1F地面",
             "yaw": 0.0,
@@ -324,6 +449,13 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "loot_cd": 0.0,
             "firing_until": 0.0,
             "healing_until": 0.0,
+            "sub_cd": 3.5,
+            "knockdown_until": 0.0,
+            "blind_until": 0.0,
+            "silence_until": 0.0,
+            "bleed_until": 0.0,
+            "cast_pose": "",
+            "cast_until": 0.0,
             "scan_active": False,
             "cement_cover_until": 0.0,
             "recent_sounds": [],
@@ -341,15 +473,16 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
         "tracers": [],
         "skills": [],
         "cement_covers": [],
+        "fire_zones": [],
         "npcs": [
             {
                 "id": sp["id"],
                 "name": sp["name"],
                 "role": sp["role"],
-                "home_x": float(landmarks[sp["lm"]]["x"] + sp["ox"]),
-                "home_y": float(landmarks[sp["lm"]]["y"] + sp["oy"]),
-                "x": float(landmarks[sp["lm"]]["x"] + sp["ox"]),
-                "y": float(landmarks[sp["lm"]]["y"] + sp["oy"]),
+                "home_x": nav.snap_xy(landmarks[sp["lm"]]["x"] + sp["ox"], landmarks[sp["lm"]]["y"] + sp["oy"])[0],
+                "home_y": nav.snap_xy(landmarks[sp["lm"]]["x"] + sp["ox"], landmarks[sp["lm"]]["y"] + sp["oy"])[1],
+                "x": nav.snap_xy(landmarks[sp["lm"]]["x"] + sp["ox"], landmarks[sp["lm"]]["y"] + sp["oy"])[0],
+                "y": nav.snap_xy(landmarks[sp["lm"]]["x"] + sp["ox"], landmarks[sp["lm"]]["y"] + sp["oy"])[1],
                 "z_m": float(sp["z"]),
                 "fl": sp["fl"],
                 "yaw": (i * 1.1) % 6.28,
@@ -455,6 +588,17 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
 
         world["smokes"] = [s for s in world["smokes"] if s["end_t"] > t]
         world["cement_covers"] = [c for c in world["cement_covers"] if c["end_t"] > t]
+        world["fire_zones"] = [fz for fz in world["fire_zones"] if fz["end_t"] > t]
+        for fz in world["fire_zones"]:
+            for victim in active_agents:
+                if victim["id"] != fz["owner"] and math.hypot(victim["x"] - fz["x"], victim["y"] - fz["y"]) <= fz["r"]:
+                    victim["hp"] = max(6.0, victim["hp"] - 3.2 * dt)
+            for vnpc in world["npcs"]:
+                if vnpc["alive"] and math.hypot(vnpc["x"] - fz["x"], vnpc["y"] - fz["y"]) <= fz["r"]:
+                    vnpc["hp"] -= 9.0 * dt
+                    if vnpc["hp"] <= 0:
+                        vnpc["alive"] = False
+                        vnpc["hp"] = 0.0
 
         for ys in list(world["yellow_strikes"]):
             if t >= ys["hit_t"]:
@@ -534,19 +678,37 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
 
         for ag in active_agents:
             ag["skill_cd"] = max(0.0, ag["skill_cd"] - dt)
+            ag["sub_cd"] = max(0.0, ag["sub_cd"] - dt)
             ag["heal_cd"] = max(0.0, ag["heal_cd"] - dt)
             ag["combat_cd"] = max(0.0, ag["combat_cd"] - dt)
             ag["loot_cd"] = max(0.0, ag["loot_cd"] - dt)
             ag["scan_active"] = False
+            is_silenced = ag["silence_until"] > t
+            is_bleeding = ag["bleed_until"] > t
+            is_knocked = ag["knockdown_until"] > t
+            is_blinded = ag["blind_until"] > t
 
-            # Retreat & Heal threshold from Gemini agent's own JSON (`retreat_hp_threshold`)
-            if ag["hp"] <= ag["retreat_hp"] and ag["heal_cd"] <= 0:
-                ag["hp"] = min(100.0, ag["hp"] + (52.0 if ag["operator"] == "蜂医" else 42.0))
-                ag["armor_dur"] = min(115.0, ag["armor_dur"] + 25.0)
+            if is_bleeding:
+                ag["hp"] = max(5.0, ag["hp"] - 1.5 * dt)
+
+            # Knocked-down operators (hit by Vyron's Tiger-Crouch Cannon) are stunned on the floor and cannot move or shoot!
+            if is_knocked:
+                ag["firing_until"] = 0.0
+                continue
+
+            # Retreat & Heal threshold (Nox's Whirlwind Blade bleed halves healing & extends medkit duration!)
+            if ag["hp"] <= ag["retreat_hp"] and ag["heal_cd"] <= 0 and not (ag["operator"] == "蜂医" and is_silenced):
+                base_heal = 52.0 if ag["operator"] == "蜂医" else 42.0
+                if is_bleeding:
+                    base_heal *= 0.50
+                ag["hp"] = min(100.0, ag["hp"] + base_heal)
+                ag["armor_dur"] = min(115.0, ag["armor_dur"] + (14.0 if is_bleeding else 25.0))
                 ag["heal_cd"] = 10.0 if ag["operator"] == "蜂医" else 15.0
-                ag["healing_until"] = t + 3.6
+                ag["healing_until"] = t + (5.8 if is_bleeding else 3.6)
                 if ag["operator"] == "蜂医":
-                    world["skills"].append({"k": "stinger_heal", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "end_t": t + 4.0})
+                    ag["cast_pose"] = "left_cannon"
+                    ag["cast_until"] = t + 2.4
+                    world["skills"].append({"k": "stinger_heal", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "z": round(ag.get("z_m",0),1), "end_t": t + 4.0})
                 low_line = ag["reactive_lines"].get("on_low_hp")
                 if low_line:
                     ag["monologue"] = low_line
@@ -563,20 +725,11 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 ag["path"] = nav.astar(ag["x"], ag["y"], tgt["x"] + rng.uniform(-10, 10), tgt["y"] + rng.uniform(-10, 10))
                 ag["next_think_t"] = t + rng.uniform(16.0, 28.0)
 
-            # Move along A* path (stealth moves quieter/slightly slower, rush moves faster)
+            # Move along wall-free 3D A* polyline without cutting wall corners or doorways
             if ag["path"]:
-                wx, wy = ag["path"][0]
-                dx, dy = wx - ag["x"], wy - ag["y"]
-                d = math.hypot(dx, dy)
                 spd_mult = 1.16 if ag["posture"] == "rush" else (0.88 if ag["posture"] == "stealth" else 1.0)
                 speed = 7.8 * spd_mult * dt
-                if d <= speed:
-                    ag["x"], ag["y"] = float(wx), float(wy)
-                    ag["path"].pop(0)
-                else:
-                    ag["x"] += dx / d * speed
-                    ag["y"] += dy / d * speed
-                    ag["yaw"] = math.atan2(dy, dx)
+                ag["x"], ag["y"], ag["yaw"] = nav.advance_along_path(ag["x"], ag["y"], ag["path"], speed, ag["yaw"])
 
             # Update continuous multi-floor Elevation `z_m` (1F / Stair Ramp / 2F +4.5m & +6.0m / 4F +12.0m)
             ag["z_m"], ag["floor_label"] = compute_smooth_elevation(ag["x"], ag["y"], landmarks)
@@ -595,7 +748,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         first_cast = not ag.get("logged_cement")
                         ag["cement_cover_until"] = t + 65.0
                         ag["logged_cement"] = True
-                        world["cement_covers"].append({"x": ag["x"], "y": ag["y"], "owner": ag["id"], "end_t": t + 65.0})
+                        ag["cast_pose"] = "throw"; ag["cast_until"] = t + 2.2; world["cement_covers"].append({"x": ag["x"], "y": ag["y"], "z": round(ag.get("z_m",0),1), "yaw": round(ag.get("yaw",0),2), "owner": ag["id"], "end_t": t + 65.0})
                         if first_cast:
                             log_ev("skill_counter", f"{ag['display_name']}(乌鲁鲁) 在【{tgt['label']}】浇筑速凝水泥掩体，架起PKM蹲守拉闸肥羊！", ag["id"], 87)
                 elif act == "sabotage_jammer" and world["jammer_active"]:
@@ -627,6 +780,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         ag["skill_cd"] = 22.0
                         ag["scan_active"] = True
                         scan_kind = "hackclaw_scan" if ag["operator"] == "骇爪" else "luna_recon"
+                        ag["cast_pose"] = "point_drone" if ag["operator"] == "骇爪" else "bow_draw"
+                        ag["cast_until"] = t + 2.6
                         near_t = [[round(c["x"],1), round(c["y"],1), round(c.get("z_m",0),1)] for c in active_agents if c["id"] != ag["id"] and math.hypot(c["x"]-ag["x"], c["y"]-ag["y"]) < 180]
                         world["skills"].append({"k": scan_kind, "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "z": round(ag["z_m"],1), "targets": near_t, "end_t": t + 10.0})
                         campers = [c for c in active_agents if c["id"] != ag["id"] and math.hypot(c["x"] - ag["x"], c["y"] - ag["y"]) < 130]
@@ -647,7 +802,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             log_ev("switch", "蓝室+离心双闸合闸！喷泉桥下直升机开启倒计时！", ag["id"], 90)
                 elif act == "rush_dropbag" and world["extracts"]["dropbag_open"] and world["extracts"]["dropbag_slots"] > 0:
                     if ag["smoke_skill"]:
-                        world["smokes"].append({"x": ag["x"], "y": ag["y"], "r": 54.0, "end_t": t + 14.0})
+                        world["smokes"].append({"x": ag["x"], "y": ag["y"], "z": round(ag.get("z_m",0),1), "r": 54.0, "end_t": t + 14.0})
                     world["extracts"]["dropbag_slots"] = 0
                     dropped = ag["bag_val"]
                     ag["bag_val"] = 0
@@ -685,7 +840,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     boss["strike_cd"] -= dt
                     if boss["strike_cd"] <= 0 and any(tk["alive"] for tk in boss["tanks"]):
                         boss["strike_cd"] = 20.0
-                        world["yellow_strikes"].append({"x": ag["x"], "y": ag["y"], "hit_t": t + 10.0})
+                        world["yellow_strikes"].append({"x": ag["x"], "y": ag["y"], "z": round(ag.get("z_m",0),1), "hit_t": t + 10.0})
                     if rng.random() < 0.16:
                         sniper_dmg = 22.0 if ag["helmet_tier"] >= 6 else 29.0
                         ag["hp"] -= sniper_dmg
@@ -701,7 +856,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                             alive_tanks[0]["hp"] -= 135.0
                             ag["firing_until"] = t + 2.5
                             sk_map = {"威龙": "vyron_bomb", "露娜": "luna_volt", "红狼": "dwolf_cannon", "乌鲁鲁": "uluru_missile"}
-                            world["skills"].append({"k": sk_map.get(ag["operator"], "vyron_bomb"), "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(alive_tanks[0]["x"],1), "y2": round(alive_tanks[0]["y"],1), "end_t": t + 6.0})
+                            pose_map = {"威龙": "throw", "露娜": "bow_draw", "红狼": "left_cannon", "乌鲁鲁": "launcher"}
+                            ag["cast_pose"] = pose_map.get(ag["operator"], "throw"); ag["cast_until"] = t + 2.4
+                            world["skills"].append({"k": sk_map.get(ag["operator"], "vyron_bomb"), "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(alive_tanks[0]["x"],1), "y2": round(alive_tanks[0]["y"],1), "z2": 0.0, "end_t": t + 6.0})
                             world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(alive_tanks[0]["x"], 1), "y2": round(alive_tanks[0]["y"], 1), "z2": 0.0, "c": ag["color"]})
                             if alive_tanks[0]["hp"] <= 0:
                                 alive_tanks[0]["alive"] = False
@@ -728,13 +885,63 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         ag["yaw"] = math.atan2(other["y"] - ag["y"], other["x"] - ag["x"])
                         ag["combat_cd"] = 5.5
                         ag["firing_until"] = t + 3.2
-                        if ag["operator"] == "无名":
-                            world["skills"].append({"k": "nox_stealth", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "end_t": t + 6.0})
-                        elif ag["operator"] == "威龙" and dist_m < 32:
-                            world["skills"].append({"k": "vyron_dash", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "yaw": round(ag["yaw"],2), "end_t": t + 4.0})
-                        elif ag["operator"] == "乌鲁鲁" and ag["skill_cd"] <= 0 and (ag.get("ult_policy") != "hold_ambush" or dist_m <= 36.0):
-                            ag["skill_cd"] = 18.0
-                            world["skills"].append({"k": "uluru_missile", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "x2": round(other["x"],1), "y2": round(other["y"],1), "end_t": t + 6.0})
+                        extra_skill_dmg = 0.0
+                        if not is_silenced:
+                            if ag["operator"] == "无名":
+                                world["skills"].append({"k": "nox_stealth", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "z": round(ag.get("z_m",0),1), "end_t": t + 6.0})
+                                if ag["sub_cd"] <= 0 and dist_m <= 40.0:
+                                    ag["sub_cd"] = 16.0
+                                    ag["cast_pose"] = "point_drone"; ag["cast_until"] = t + 2.4
+                                    other["bleed_until"] = t + 9.5
+                                    extra_skill_dmg += 7.0
+                                    world["skills"].append({"k": "nox_blade", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 4.5})
+                                    log_ev("skill_counter", f"{ag['display_name']}(无名) 放出【旋刃飞行器】割伤 {other['display_name']}({other['operator']})，触发9.5秒重伤流血禁疗！", ag["id"], 88)
+                            elif ag["operator"] == "威龙":
+                                if dist_m < 34.0:
+                                    world["skills"].append({"k": "vyron_dash", "owner": ag["id"], "x": round(ag["x"],1), "y": round(ag["y"],1), "z": round(ag.get("z_m",0),1), "yaw": round(ag["yaw"],2), "end_t": t + 4.0})
+                                if ag["sub_cd"] <= 0 and dist_m <= 28.0:
+                                    ag["sub_cd"] = 16.0
+                                    ag["cast_pose"] = "launcher"; ag["cast_until"] = t + 2.4
+                                    other["knockdown_until"] = t + 2.6
+                                    extra_skill_dmg += 8.0
+                                    world["skills"].append({"k": "vyron_knockdown", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 4.0})
+                                    log_ev("skill_counter", f"{ag['display_name']}(威龙) 贴脸轰出【虎蹲炮】，高压气浪直接把 {other['display_name']}({other['operator']}) 震翻躺地 2.6 秒！", ag["id"], 91)
+                            elif ag["operator"] == "骇爪" and ag["sub_cd"] <= 0:
+                                ag["sub_cd"] = 15.0
+                                ag["cast_pose"] = "throw"; ag["cast_until"] = t + 2.4
+                                if dist_m <= 26.0:
+                                    other["silence_until"] = t + 8.5
+                                    extra_skill_dmg += 9.0
+                                    world["skills"].append({"k": "hackclaw_knife", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 4.0})
+                                    log_ev("skill_counter", f"{ag['display_name']}(骇爪) 甩出【数据飞刀】命中 {other['display_name']}({other['operator']})，骇入封锁其全部技能 8.5 秒！", ag["id"], 90)
+                                else:
+                                    other["blind_until"] = t + 3.2
+                                    world["skills"].append({"k": "hackclaw_flash", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 4.2})
+                                    log_ev("skill_counter", f"{ag['display_name']}(骇爪) 放出【闪光巡飞器】贴脸爆闪，{other['display_name']}({other['operator']}) 捂眼致盲 3.2 秒！", ag["id"], 89)
+                            elif ag["operator"] == "乌鲁鲁":
+                                if ag["skill_cd"] <= 0 and (ag.get("ult_policy") != "hold_ambush" or dist_m <= 36.0):
+                                    ag["skill_cd"] = 18.0
+                                    ag["cast_pose"] = "launcher"; ag["cast_until"] = t + 2.6
+                                    extra_skill_dmg += 10.0
+                                    world["skills"].append({"k": "uluru_missile", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 6.0})
+                                elif ag["sub_cd"] <= 0 and dist_m <= 42.0:
+                                    ag["sub_cd"] = 20.0
+                                    ag["cast_pose"] = "throw"; ag["cast_until"] = t + 2.4
+                                    world["fire_zones"].append({"x": round(other["x"],1), "y": round(other["y"],1), "z": round(other.get("z_m",0),1), "r": 36.0, "owner": ag["id"], "end_t": t + 9.0})
+                                    world["skills"].append({"k": "uluru_incendiary", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 5.0})
+                                    log_ev("skill_counter", f"{ag['display_name']}(乌鲁鲁) 投掷【复合型燃烧弹】铺开火海，逼出掩体后的 {other['display_name']}({other['operator']})！", ag["id"], 88)
+                            elif ag["operator"] == "红狼" and ag["sub_cd"] <= 0 and dist_m <= 40.0:
+                                ag["sub_cd"] = 18.0
+                                ag["cast_pose"] = "left_cannon"; ag["cast_until"] = t + 2.4
+                                extra_skill_dmg += 7.0
+                                # Triple Blaster explosion disperses nearby enemy smokes!
+                                world["smokes"] = [s for s in world["smokes"] if math.hypot(s["x"] - other["x"], s["y"] - other["y"]) > 60.0]
+                                world["skills"].append({"k": "dwolf_cannon", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 4.5})
+                            elif ag["operator"] == "露娜" and ag["sub_cd"] <= 0:
+                                ag["sub_cd"] = 17.0
+                                ag["cast_pose"] = "bow_draw"; ag["cast_until"] = t + 2.5
+                                extra_skill_dmg += 6.0
+                                world["skills"].append({"k": "luna_volt", "owner": ag["id"], "x1": round(ag["x"],1), "y1": round(ag["y"],1), "z1": round(ag.get("z_m",0),1), "x2": round(other["x"],1), "y2": round(other["y"],1), "z2": round(other.get("z_m",0),1), "end_t": t + 5.0})
                         band_m = str(min(80, int(round(dist_m / 10.0) * 10)))
                         ttk_ms = ag["weapon"]["ttk_ms"].get(band_m, 440.0)
 
@@ -744,7 +951,10 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         stealth_bonus = 1.26 if (ag["stealth_jam_skill"] and dist_m <= 22.0 and not other.get("scan_active")) else 1.0
                         cover_mitigation = 0.75 if other["cement_cover_until"] > t else 1.0
 
-                        burst_dmg = (420.0 / max(180.0, ttk_ms)) * 22.5 / armor_mult * elev_bonus * stealth_bonus * cover_mitigation * rng.uniform(0.80, 1.22)
+                        blind_mult = 0.38 if is_blinded else 1.0
+                        if is_blinded:
+                            ag["yaw"] += math.sin(t * 13.0) * 0.85
+                        burst_dmg = ((420.0 / max(180.0, ttk_ms)) * 22.5 / armor_mult * elev_bonus * stealth_bonus * cover_mitigation * blind_mult * rng.uniform(0.80, 1.22)) + extra_skill_dmg
                         other["armor_dur"] = max(0.0, other["armor_dur"] - burst_dmg * 0.65)
                         other["hp"] -= burst_dmg * (0.72 if other["armor_dur"] > 0 else 1.14)
                         world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(other["x"], 1), "y2": round(other["y"], 1), "z2": round(other["z_m"], 1), "c": ag["color"]})
@@ -760,9 +970,9 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         if other["hp"] <= other["retreat_hp"] and other["hp"] > 0:
                             if other["reactive_lines"].get("on_low_hp"):
                                 other["monologue"] = other["reactive_lines"]["on_low_hp"]
-                            if other["smoke_skill"] and other["skill_cd"] <= 0:
+                            if other["smoke_skill"] and other["skill_cd"] <= 0 and other["silence_until"] <= t:
                                 other["skill_cd"] = 22.0
-                                world["smokes"].append({"x": other["x"], "y": other["y"], "r": 52.0, "end_t": t + 14.0})
+                                world["smokes"].append({"x": other["x"], "y": other["y"], "z": round(other.get("z_m",0),1), "r": 52.0, "end_t": t + 14.0})
                             elif other["operator"] == "乌鲁鲁" and other["skill_cd"] <= 0:
                                 other["skill_cd"] = 24.0
                                 other["cement_cover_until"] = t + 18.0
@@ -811,10 +1021,10 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         "id": f"hv_asc_wave_{k_idx}",
                         "name": "哈夫克飞升喷火兵" if k_idx == 0 else "哈夫克飞升火箭兵",
                         "role": "flamer" if k_idx == 0 else "rpg",
-                        "home_x": float(landmarks["extract_rocket"]["x"] + ox),
-                        "home_y": float(landmarks["extract_rocket"]["y"] + oy),
-                        "x": float(landmarks["extract_rocket"]["x"] + ox),
-                        "y": float(landmarks["extract_rocket"]["y"] + oy),
+                        "home_x": nav.snap_xy(landmarks["extract_rocket"]["x"] + ox, landmarks["extract_rocket"]["y"] + oy)[0],
+                        "home_y": nav.snap_xy(landmarks["extract_rocket"]["x"] + ox, landmarks["extract_rocket"]["y"] + oy)[1],
+                        "x": nav.snap_xy(landmarks["extract_rocket"]["x"] + ox, landmarks["extract_rocket"]["y"] + oy)[0],
+                        "y": nav.snap_xy(landmarks["extract_rocket"]["x"] + ox, landmarks["extract_rocket"]["y"] + oy)[1],
                         "z_m": 3.0,
                         "fl": "火箭发射台",
                         "yaw": 1.57,
@@ -831,15 +1041,20 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 continue
             npc["cd"] = max(0.0, npc["cd"] - dt)
             # Local tactical patrol walk (~1.8 m/s slow guard patrol)
-            pat_ang = t * 0.28 + npc["phase"]
-            tx_n = npc["home_x"] + math.cos(pat_ang) * 14.0
-            ty_n = npc["home_y"] + math.sin(pat_ang) * 11.0
+            pat_dir = npc.get("pat_dir", 1.0)
+            npc["pat_t"] = npc.get("pat_t", npc["phase"]) + 0.26 * dt * pat_dir
+            pat_ang = npc["pat_t"]
+            tx_n = npc["home_x"] + math.cos(pat_ang) * 8.5
+            ty_n = npc["home_y"] + math.sin(pat_ang) * 7.0
             if npc["firing_until"] <= t:
-                ddx, ddy = tx_n - npc["x"], ty_n - npc["y"]
-                if math.hypot(ddx, ddy) > 1.2:
-                    npc["yaw"] = math.atan2(ddy, ddx)
-                npc["x"] += (tx_n - npc["x"]) * min(1.0, 0.45 * dt)
-                npc["y"] += (ty_n - npc["y"]) * min(1.0, 0.45 * dt)
+                nx_n = npc["x"] + (tx_n - npc["x"]) * min(1.0, 0.42 * dt)
+                ny_n = npc["y"] + (ty_n - npc["y"]) * min(1.0, 0.42 * dt)
+                cx_n, cy_n, ok_n = nav.clamp_step(npc["x"], npc["y"], nx_n, ny_n)
+                if not ok_n:
+                    npc["pat_dir"] = -pat_dir
+                if math.hypot(cx_n - npc["x"], cy_n - npc["y"]) > 0.15:
+                    npc["yaw"] = math.atan2(cy_n - npc["y"], cx_n - npc["x"])
+                npc["x"], npc["y"] = cx_n, cy_n
 
             # Check engagement with nearest visible operator
             nearest_op = None
@@ -876,9 +1091,31 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     "x2": round(nearest_op["x"], 1), "y2": round(nearest_op["y"], 1), "z2": round(nearest_op["z_m"], 1),
                     "c": "#c084fc"
                 })
-                # Operator counter-fires at Haavk guard (shield guards take longer to clear)
+                # Operator counter-fires & casts tactical sub-skills against Haavk elite guards!
                 shield_mit = 0.58 if npc["role"] == "shield" else 1.0
-                ret_dmg = npc_rng.uniform(46.0, 68.0) * shield_mit
+                pve_bonus = 0.0
+                if nearest_op["sub_cd"] <= 0 and nearest_op["silence_until"] <= t:
+                    if nearest_op["operator"] == "骇爪":
+                        nearest_op["sub_cd"] = 14.0
+                        nearest_op["cast_pose"] = "throw"; nearest_op["cast_until"] = t + 2.2
+                        pve_bonus = 120.0  # Silent Data-Knife assassination on Haavk guard!
+                        world["skills"].append({"k": "hackclaw_knife", "owner": nearest_op["id"], "x1": round(nearest_op["x"],1), "y1": round(nearest_op["y"],1), "z1": round(nearest_op.get("z_m",0),1), "x2": round(npc["x"],1), "y2": round(npc["y"],1), "z2": round(npc.get("z_m",0),1), "end_t": t + 3.6})
+                    elif nearest_op["operator"] == "威龙" and npc["role"] == "shield":
+                        nearest_op["sub_cd"] = 15.0
+                        nearest_op["cast_pose"] = "launcher"; nearest_op["cast_until"] = t + 2.2
+                        shield_mit = 1.0; pve_bonus = 55.0  # Tiger-Crouch blasts riot shield open!
+                        world["skills"].append({"k": "vyron_knockdown", "owner": nearest_op["id"], "x1": round(nearest_op["x"],1), "y1": round(nearest_op["y"],1), "z1": round(nearest_op.get("z_m",0),1), "x2": round(npc["x"],1), "y2": round(npc["y"],1), "z2": round(npc.get("z_m",0),1), "end_t": t + 3.6})
+                    elif nearest_op["operator"] == "乌鲁鲁" and npc["role"] in ("shield", "heavy"):
+                        nearest_op["sub_cd"] = 18.0
+                        nearest_op["cast_pose"] = "throw"; nearest_op["cast_until"] = t + 2.2
+                        world["fire_zones"].append({"x": round(npc["x"],1), "y": round(npc["y"],1), "z": round(npc.get("z_m",0),1), "r": 34.0, "owner": nearest_op["id"], "end_t": t + 8.0})
+                        world["skills"].append({"k": "uluru_incendiary", "owner": nearest_op["id"], "x1": round(nearest_op["x"],1), "y1": round(nearest_op["y"],1), "z1": round(nearest_op.get("z_m",0),1), "x2": round(npc["x"],1), "y2": round(npc["y"],1), "z2": round(npc.get("z_m",0),1), "end_t": t + 4.5})
+                    elif nearest_op["operator"] == "无名":
+                        nearest_op["sub_cd"] = 16.0
+                        nearest_op["cast_pose"] = "point_drone"; nearest_op["cast_until"] = t + 2.2
+                        pve_bonus = 45.0
+                        world["skills"].append({"k": "nox_blade", "owner": nearest_op["id"], "x1": round(nearest_op["x"],1), "y1": round(nearest_op["y"],1), "z1": round(nearest_op.get("z_m",0),1), "x2": round(npc["x"],1), "y2": round(npc["y"],1), "z2": round(npc.get("z_m",0),1), "end_t": t + 3.8})
+                ret_dmg = npc_rng.uniform(46.0, 68.0) * shield_mit + pve_bonus
                 npc["hp"] -= ret_dmg
                 nearest_op["firing_until"] = max(nearest_op["firing_until"], t + 1.6)
                 world["tracers"].append({
@@ -913,10 +1150,11 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "asc": {"st": asc["state"], "tm": round(asc["timer"], 1)},
             "boss": {"alive": boss["alive"], "hp": round(boss["hp"], 1), "tanks": sum(1 for tk in boss["tanks"] if tk["alive"])},
             "tracers": world["tracers"],
-            "skills": [{"k": sk["k"], "owner": sk.get("owner"), "x": sk.get("x"), "y": sk.get("y"), "z": sk.get("z",0), "x1": sk.get("x1"), "y1": sk.get("y1"), "x2": sk.get("x2"), "y2": sk.get("y2"), "targets": sk.get("targets",[])} for sk in world["skills"]],
-            "cements": [{"x": round(c["x"],1), "y": round(c["y"],1)} for c in world["cement_covers"]],
-            "smokes": [{"x": round(s["x"], 1), "y": round(s["y"], 1), "r": s["r"]} for s in world["smokes"]],
-            "strikes": [{"x": round(y2["x"], 1), "y": round(y2["y"], 1), "rem": round(y2["hit_t"] - t, 1)} for y2 in world["yellow_strikes"]],
+            "skills": [{"k": sk["k"], "owner": sk.get("owner"), "x": sk.get("x"), "y": sk.get("y"), "z": sk.get("z",0), "x1": sk.get("x1"), "y1": sk.get("y1"), "z1": sk.get("z1",0), "x2": sk.get("x2"), "y2": sk.get("y2"), "z2": sk.get("z2",0), "targets": sk.get("targets",[])} for sk in world["skills"]],
+            "cements": [{"x": round(c["x"],1), "y": round(c["y"],1), "z": round(c.get("z",0),1), "yaw": round(c.get("yaw",0),2)} for c in world["cement_covers"]],
+            "smokes": [{"x": round(s["x"], 1), "y": round(s["y"], 1), "z": round(s.get("z",0),1), "r": s["r"]} for s in world["smokes"]],
+            "fires": [{"x": round(fz["x"], 1), "y": round(fz["y"], 1), "z": round(fz.get("z",0),1), "r": fz["r"]} for fz in world["fire_zones"]],
+            "strikes": [{"x": round(y2["x"], 1), "y": round(y2["y"], 1), "z": round(y2.get("z",0),1), "rem": round(y2["hit_t"] - t, 1)} for y2 in world["yellow_strikes"]],
             "agents": [
                 {
                     "id": a["id"],
@@ -927,6 +1165,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     "yaw": round(a["yaw"], 2),
                     "firing": a["firing_until"] > t,
                     "healing": a["healing_until"] > t,
+                    "pose": a["cast_pose"] if a["cast_until"] > t else "",
+                    "cc": "knockdown" if a["knockdown_until"] > t else ("blind" if a["blind_until"] > t else ("silence" if a["silence_until"] > t else ("bleed" if a["bleed_until"] > t else ""))),
                     "hp": round(a["hp"], 1),
                     "arm": round(a["armor_dur"], 1),
                     "at": a["armor_tier"],

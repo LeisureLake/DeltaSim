@@ -1086,7 +1086,7 @@ def find_external_skin_file(aid, models_dir):
     return None
 
 
-def animate_external_armature_fallback(rig, sim_t, moving, firing, frame):
+def animate_external_armature_fallback(rig, sim_t, moving, firing, frame, pose="", cc=""):
     arm = rig.get("armature")
     if not arm or rig.get("actions"):
         return
@@ -1107,7 +1107,20 @@ def animate_external_armature_fallback(rig, sim_t, moving, firing, frame):
     tl = find_b(("thigh_l", "leftupleg", "upleg_l", "左足"))
     tr = find_b(("thigh_r", "rightupleg", "upleg_r", "右足"))
     ar = find_b(("upperarm_r", "rightarm", "arm_r", "右腕"))
-    for b_obj, pitch in ((tl, swing), (tr, -swing), (ar, -0.55 + recoil if firing else -0.25)):
+    al = find_b(("upperarm_l", "leftarm", "arm_l", "左腕"))
+    r_pitch = -0.55 + recoil if firing else -0.25
+    l_pitch = -0.35 if firing else -0.15
+    if cc == "blind":
+        l_pitch = -1.55
+    elif pose == "throw":
+        r_pitch = -2.05 + 1.1 * ((sim_t * 2.5) % 1.0)
+    elif pose == "bow_draw":
+        l_pitch = -1.50; r_pitch = -1.35
+    elif pose == "launcher":
+        l_pitch = -1.20; r_pitch = -1.30
+    elif pose in ("left_cannon", "point_drone"):
+        l_pitch = -1.42
+    for b_obj, pitch in ((tl, swing), (tr, -swing), (ar, r_pitch), (al, l_pitch)):
         if b_obj:
             b_obj.rotation_mode = "XYZ"
             b_obj.rotation_euler = (pitch, 0.0, 0.0)
@@ -1440,6 +1453,34 @@ def build_boss_and_vfx_pool(stage_col, models_dir):
     pool["scan_beams"] = [add_cyl(f"VFX_ScanBeam_{i}", (0, 0, -50), 0.035, 1.0, mat_laser, stage_col) for i in range(2)]
     pool["missile"] = add_cone("VFX_UluruMissile", (0, 0, -50), 0.22, 0.02, 1.1, mat_blast, stage_col)
     pool["smokes"] = [add_sphere(f"VFX_StingerSmoke_{i}", (0, 0, -50), 3.6 + i * 0.7, mat_smoke_vol, stage_col) for i in range(3)]
+
+    # v3.6 Complete Delta Force Sub-Skill 3D VFX Objects!
+    mat_fire_sea = make_mat("Mat_UluruFireSea", "#ea580c", roughness=0.15, emission=20.0, alpha=0.78)
+    mat_knock = make_mat("Mat_VyronKnockWave", "#67e8f9", roughness=0.1, emission=22.0, alpha=0.75)
+    mat_flash_b = make_mat("Mat_HackclawFlashBurst", "#fef08a", roughness=0.05, emission=36.0, alpha=0.88)
+    mat_knife = make_mat("Mat_HackclawDataKnife", "#c084fc", roughness=0.08, emission=26.0)
+    mat_rotor = make_mat("Mat_NoxWhirlwindBlade", "#f43f5e", roughness=0.12, emission=24.0)
+    mat_ystrike = make_mat("Mat_BossYellowStrike", "#facc15", roughness=0.1, emission=18.0, alpha=0.45)
+
+    pool["fire_disc"] = add_cyl("VFX_UluruFireZone", (0, 0, -55), 3.8, 0.22, mat_fire_sea, stage_col, vertices=24)
+    fire_ld = bpy.data.lights.new("VFX_FireZoneLightData", type="POINT")
+    fire_ld.color = (1.0, 0.42, 0.08)
+    fire_ld.energy = 0.0
+    fire_l = bpy.data.objects.new("VFX_FireZoneLight", fire_ld)
+    stage_col.objects.link(fire_l)
+    pool["fire_light"] = fire_l
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.8, minor_radius=0.10, location=(0, 0, -55))
+    kw_ring = bpy.context.active_object
+    kw_ring.name = "VFX_VyronKnockdownRing"
+    kw_ring.data.materials.append(mat_knock)
+    link_exclusively(kw_ring, stage_col)
+    pool["knockdown_ring"] = kw_ring
+
+    pool["flash_burst"] = add_sphere("VFX_HackclawFlashBurst", (0, 0, -55), 1.4, mat_flash_b, stage_col)
+    pool["knife_beam"] = add_cyl("VFX_HackclawDataKnife", (0, 0, -55), 0.05, 1.0, mat_knife, stage_col)
+    pool["rotor_disc"] = add_cyl("VFX_NoxRotorBlade", (0, 0, -55), 0.55, 0.06, mat_rotor, stage_col, vertices=16)
+    pool["strike_pillar"] = add_cyl("VFX_BossYellowPillar", (0, 0, -55), 2.2, 10.0, mat_ystrike, stage_col, vertices=18)
     return pool
 
 
@@ -1616,28 +1657,50 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 root.hide_viewport = hide_op
                 root.keyframe_insert(data_path="hide_render", frame=f)
                 root.keyframe_insert(data_path="hide_viewport", frame=f)
+                pose_tag = a0.get("pose") or ""
+                cc_tag = a0.get("cc") or ""
                 yaw_bl = -float(a0["yaw"]) - math.pi / 2.0
-                root.rotation_euler = (0.0, 0.0, yaw_bl)
+                if cc_tag == "knockdown" and alive:
+                    # Knocked flat onto back by Vyron's Tiger-Crouch Cannon!
+                    root.location = (wx_clean, wy_clean, wz_clean + 0.18)
+                    root.rotation_euler = (-1.32, 0.0, yaw_bl)
+                else:
+                    root.rotation_euler = (0.0, 0.0, yaw_bl)
                 root.keyframe_insert(data_path="location", frame=f)
                 root.keyframe_insert(data_path="rotation_euler", frame=f)
 
-                moving = math.hypot(a1["x"] - a0["x"], a1["y"] - a0["y"]) > 0.35
-                firing = bool(a0.get("firing")) and alive
+                moving = math.hypot(a1["x"] - a0["x"], a1["y"] - a0["y"]) > 0.35 and cc_tag != "knockdown"
+                firing = bool(a0.get("firing")) and alive and cc_tag != "knockdown"
                 healing = bool(a0.get("healing")) and alive
                 st_name = "death" if not a0.get("alive", True) else ("fire" if firing else ("heal" if healing else ("run" if moving else "idle")))
                 state_history[aid].append((f, st_name))
 
                 if rig["is_glb"]:
-                    animate_external_armature_fallback(rig, sim_t, moving and alive, firing, f)
+                    animate_external_armature_fallback(rig, sim_t, moving and alive, firing, f, pose=pose_tag, cc=cc_tag)
                 else:
-                    swing = math.sin(sim_t * 9.5) * 0.52 if (moving and alive) else 0.0
+                    swing = math.sin(sim_t * 9.5) * 0.52 if (moving and alive) else (0.35 if cc_tag == "knockdown" else 0.0)
                     rig["l_leg"].rotation_euler = (swing, 0.0, 0.0)
                     rig["r_leg"].rotation_euler = (-swing, 0.0, 0.0)
                     rig["l_leg"].keyframe_insert(data_path="rotation_euler", frame=f)
                     rig["r_leg"].keyframe_insert(data_path="rotation_euler", frame=f)
+
                     recoil = 0.16 * abs(math.sin(sim_t * 32.0)) if firing else 0.0
-                    rig["r_arm"].rotation_euler = (recoil, 0.0, 0.0)
+                    r_rot = [recoil, 0.0, 0.0]
+                    l_rot = [0.0, 0.0, 0.0]
+                    if cc_tag == "blind":
+                        l_rot = [1.45, 0.0, -0.45]
+                    elif pose_tag == "throw":
+                        r_rot = [1.85 - 1.2 * ((sim_t * 2.4) % 1.0), 0.0, 0.15]
+                    elif pose_tag == "bow_draw":
+                        l_rot = [1.35, 0.0, 0.0]; r_rot = [1.18, 0.0, -0.32]
+                    elif pose_tag == "launcher":
+                        l_rot = [1.05, 0.0, 0.0]; r_rot = [1.15, 0.0, 0.0]
+                    elif pose_tag in ("left_cannon", "point_drone") or healing:
+                        l_rot = [1.28, 0.0, 0.0]
+                    rig["r_arm"].rotation_euler = tuple(r_rot)
+                    rig["l_arm"].rotation_euler = tuple(l_rot)
                     rig["r_arm"].keyframe_insert(data_path="rotation_euler", frame=f)
+                    rig["l_arm"].keyframe_insert(data_path="rotation_euler", frame=f)
 
                 # Muzzle Flash + Dynamic Light + Emissive Bullet Tracer keyframes
                 fl_on = firing and (int(sim_t * 24) % 2 == 0)
@@ -1726,82 +1789,146 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 for kp in ("location", "hide_render", "hide_viewport"):
                     t_obj.keyframe_insert(data_path=kp, frame=f)
 
-            # Materialized 3D Operator Skill VFX (`cements` & `skills`)
+            # Materialized 3D Operator Skill VFX (`cements`, `smokes`, `fires`, `strikes` & all 16 `skills` grounded to real 3D floors!)
             cements = f0.get("cements") or []
             for ci, c_obj in enumerate(vfx_pool["cements"]):
                 if ci < len(cements):
-                    cx, cy, cz = map_xy_to_blender(cements[ci]["x"], cements[ci]["y"], cements[ci].get("z", 0.0), px_per_m)
+                    cz_g = resolve_sim_z_on_map(cements[ci]["x"], cements[ci]["y"], cements[ci].get("z", 0.0), already_grounded=is_grounded_rep)
+                    cx, cy, cz = map_xy_to_blender(cements[ci]["x"], cements[ci]["y"], cz_g, px_per_m)
                     c_obj.location = (cx, cy, cz + 0.88)
+                    c_obj.rotation_euler = (0.0, 0.0, -float(cements[ci].get("yaw", 0.0)))
                 else:
                     c_obj.location = (0, 0, -55)
                 c_obj.keyframe_insert(data_path="location", frame=f)
+                c_obj.keyframe_insert(data_path="rotation_euler", frame=f)
 
             # Reset transient VFX off-stage before populating active skills for this frame
-            vfx_pool["blast_ball"].location = (0, 0, -55)
+            for rst_k in ("blast_ball", "volt_dome", "scan_ring", "missile", "fire_disc", "knockdown_ring", "flash_burst", "knife_beam", "rotor_disc", "strike_pillar"):
+                vfx_pool[rst_k].location = (0, 0, -55)
             vfx_pool["blast_light"].data.energy = 0.0
-            vfx_pool["volt_dome"].location = (0, 0, -55)
-            vfx_pool["scan_ring"].location = (0, 0, -55)
-            vfx_pool["missile"].location = (0, 0, -55)
+            vfx_pool["fire_light"].data.energy = 0.0
             for sb in vfx_pool["scan_beams"]:
                 sb.location = (0, 0, -55)
             for sm in vfx_pool["smokes"]:
                 sm.location = (0, 0, -55)
 
+            # Grounded Volumetric Smokes (`f0.smokes`)
+            for si_m, sm_d in enumerate((f0.get("smokes") or [])[:len(vfx_pool["smokes"])]):
+                sz_g = resolve_sim_z_on_map(sm_d["x"], sm_d["y"], sm_d.get("z", 0.0), already_grounded=is_grounded_rep)
+                sx_m, sy_m, _ = map_xy_to_blender(sm_d["x"], sm_d["y"], sz_g, px_per_m)
+                vfx_pool["smokes"][si_m].location = (sx_m, sy_m, sz_g + 1.85)
+
+            # Grounded Uluru Incendiary Fire Sea (`f0.fires`)
+            fires_list = f0.get("fires") or []
+            if fires_list:
+                fz0 = fires_list[0]
+                fzg = resolve_sim_z_on_map(fz0["x"], fz0["y"], fz0.get("z", 0.0), already_grounded=is_grounded_rep)
+                fx_m, fy_m, _ = map_xy_to_blender(fz0["x"], fz0["y"], fzg, px_per_m)
+                vfx_pool["fire_disc"].location = (fx_m, fy_m, fzg + 0.14)
+                fpulse = 0.92 + 0.18 * abs(math.sin(sim_t * 9.0))
+                vfx_pool["fire_disc"].scale = (fpulse, fpulse, 1.0)
+                vfx_pool["fire_light"].location = (fx_m, fy_m, fzg + 1.6)
+                vfx_pool["fire_light"].data.energy = 1800.0
+
+            # Grounded Boss Yellow-Smoke Missile Target Pillar (`f0.strikes`)
+            strikes_list = f0.get("strikes") or []
+            if strikes_list:
+                ys0 = strikes_list[0]
+                yzg = resolve_sim_z_on_map(ys0["x"], ys0["y"], ys0.get("z", 0.0), already_grounded=is_grounded_rep)
+                yx_m, yy_m, _ = map_xy_to_blender(ys0["x"], ys0["y"], yzg, px_per_m)
+                vfx_pool["strike_pillar"].location = (yx_m, yy_m, yzg + 5.0)
+
             for sk in (f0.get("skills") or []):
                 k = sk.get("k", "")
-                if k in ("vyron_bomb", "dwolf_cannon", "haavk_rpg", "haavk_grenade", "haavk_flame") and sk.get("x2") is not None:
-                    ex, ey, ez = map_xy_to_blender(sk["x2"], sk["y2"], sk.get("z", 0.0), px_per_m)
+                if k in ("vyron_bomb", "dwolf_cannon", "haavk_rpg", "haavk_grenade", "haavk_flame", "uluru_incendiary") and sk.get("x2") is not None:
+                    ez_g = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", sk.get("z", 0.0)), already_grounded=is_grounded_rep)
+                    ex, ey, ez = map_xy_to_blender(sk["x2"], sk["y2"], ez_g, px_per_m)
                     pulse = 1.4 + 2.2 * abs(math.sin(sim_t * 4.5))
-                    vfx_pool["blast_ball"].location = (ex, ey, ez + 1.2)
+                    vfx_pool["blast_ball"].location = (ex, ey, ez + 1.15)
                     vfx_pool["blast_ball"].scale = (pulse, pulse, pulse)
                     vfx_pool["blast_light"].location = (ex, ey, ez + 2.0)
                     vfx_pool["blast_light"].data.energy = 2400.0
+                elif k == "vyron_knockdown" and sk.get("x2") is not None:
+                    kz_g = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", sk.get("z", 0.0)), already_grounded=is_grounded_rep)
+                    kx, ky, kz = map_xy_to_blender(sk["x2"], sk["y2"], kz_g, px_per_m)
+                    kw_sc = 0.8 + ((sim_t * 3.5) % 1.0) * 2.4
+                    vfx_pool["knockdown_ring"].location = (kx, ky, kz + 0.35)
+                    vfx_pool["knockdown_ring"].scale = (kw_sc, kw_sc, 1.0)
+                elif k == "hackclaw_flash" and sk.get("x2") is not None:
+                    flz_g = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", sk.get("z", 0.0)), already_grounded=is_grounded_rep)
+                    flx, fly, flz = map_xy_to_blender(sk["x2"], sk["y2"], flz_g, px_per_m)
+                    fsc = 0.9 + 0.9 * abs(math.sin(sim_t * 12.0))
+                    vfx_pool["flash_burst"].location = (flx, fly, flz + 1.55)
+                    vfx_pool["flash_burst"].scale = (fsc, fsc, fsc)
+                elif k == "hackclaw_knife" and sk.get("x1") is not None and sk.get("x2") is not None:
+                    z1_k = resolve_sim_z_on_map(sk["x1"], sk["y1"], sk.get("z1", 0.0), already_grounded=is_grounded_rep)
+                    z2_k = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", 0.0), already_grounded=is_grounded_rep)
+                    p1_k = map_xy_to_blender(sk["x1"], sk["y1"], z1_k + 1.38, px_per_m)
+                    p2_k = map_xy_to_blender(sk["x2"], sk["y2"], z2_k + 1.25, px_per_m)
+                    orient_cylinder_between(vfx_pool["knife_beam"], p1_k, p2_k)
+                elif k == "nox_blade" and sk.get("x1") is not None and sk.get("x2") is not None:
+                    frac_n = (sim_t * 1.1) % 1.0
+                    nx_p = sk["x1"] + (sk["x2"] - sk["x1"]) * frac_n
+                    ny_p = sk["y1"] + (sk["y2"] - sk["y1"]) * frac_n
+                    z1_n = resolve_sim_z_on_map(sk["x1"], sk["y1"], sk.get("z1", 0.0), already_grounded=is_grounded_rep)
+                    z2_n = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", 0.0), already_grounded=is_grounded_rep)
+                    nz_i = z1_n * (1.0 - frac_n) + z2_n * frac_n + 1.35 + math.sin(frac_n * math.pi) * 0.8
+                    nwx, nwy, _ = map_xy_to_blender(nx_p, ny_p, nz_i, px_per_m)
+                    vfx_pool["rotor_disc"].location = (nwx, nwy, nz_i)
+                    vfx_pool["rotor_disc"].rotation_euler = (0.15, 0.0, sim_t * 22.0)
                 elif k == "luna_volt" and sk.get("x2") is not None:
-                    vx, vy, vz = map_xy_to_blender(sk["x2"], sk["y2"], sk.get("z", 0.0), px_per_m)
-                    vfx_pool["volt_dome"].location = (vx, vy, vz + 1.5)
+                    vz_g = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", sk.get("z", 0.0)), already_grounded=is_grounded_rep)
+                    vx, vy, vz = map_xy_to_blender(sk["x2"], sk["y2"], vz_g, px_per_m)
+                    vfx_pool["volt_dome"].location = (vx, vy, vz + 1.35)
                 elif k in ("hackclaw_scan", "luna_recon") and sk.get("x") is not None:
-                    sx, sy, sz = map_xy_to_blender(sk["x"], sk["y"], sk.get("z", 0.0), px_per_m)
+                    sz_g = resolve_sim_z_on_map(sk["x"], sk["y"], sk.get("z", 0.0), already_grounded=is_grounded_rep)
+                    sx, sy, sz = map_xy_to_blender(sk["x"], sk["y"], sz_g, px_per_m)
                     rad_s = 3.0 + ((sim_t * 9.0) % 18.0)
-                    vfx_pool["scan_ring"].location = (sx, sy, sz + 1.1)
+                    vfx_pool["scan_ring"].location = (sx, sy, sz + 0.45)
                     vfx_pool["scan_ring"].scale = (rad_s, rad_s, 1.0)
                     for bi, tgt in enumerate((sk.get("targets") or [])[:2]):
-                        tx, ty, tz = map_xy_to_blender(tgt[0], tgt[1], tgt[2] if len(tgt) > 2 else 0.0, px_per_m)
+                        tz_g = resolve_sim_z_on_map(tgt[0], tgt[1], tgt[2] if len(tgt) > 2 else 0.0, already_grounded=is_grounded_rep)
+                        tx, ty, tz = map_xy_to_blender(tgt[0], tgt[1], tz_g, px_per_m)
                         orient_cylinder_between(vfx_pool["scan_beams"][bi], (sx, sy, sz + 1.3), (tx, ty, tz + 1.2))
                 elif k == "uluru_missile" and sk.get("x1") is not None and sk.get("x2") is not None:
                     frac = (sim_t * 0.7) % 1.0
                     mx_p = sk["x1"] + (sk["x2"] - sk["x1"]) * frac
                     my_p = sk["y1"] + (sk["y2"] - sk["y1"]) * frac
-                    arc_z = math.sin(frac * math.pi) * 8.5 + 1.8
+                    z1_m = resolve_sim_z_on_map(sk["x1"], sk["y1"], sk.get("z1", 0.0), already_grounded=is_grounded_rep)
+                    z2_m = resolve_sim_z_on_map(sk["x2"], sk["y2"], sk.get("z2", 0.0), already_grounded=is_grounded_rep)
+                    arc_z = z1_m * (1.0 - frac) + z2_m * frac + 1.5 + math.sin(frac * math.pi) * 8.2
                     mx, my, mz = map_xy_to_blender(mx_p, my_p, arc_z, px_per_m)
                     vfx_pool["missile"].location = (mx, my, mz)
-                elif k == "stinger_heal" and sk.get("x") is not None:
-                    smx, smy, smz = map_xy_to_blender(sk["x"], sk["y"], sk.get("z", 0.0), px_per_m)
-                    for si, sm in enumerate(vfx_pool["smokes"]):
-                        sm.location = (smx + (si - 1) * 3.8, smy + (si % 2) * 2.5, smz + 1.8)
+                elif k == "stinger_heal" and sk.get("x") is not None and not f0.get("smokes"):
+                    smz_g = resolve_sim_z_on_map(sk["x"], sk["y"], sk.get("z", 0.0), already_grounded=is_grounded_rep)
+                    smx, smy, smz = map_xy_to_blender(sk["x"], sk["y"], smz_g, px_per_m)
+                    vfx_pool["smokes"][0].location = (smx, smy, smz + 1.5)
 
-            # Stinger smoke corridor during sole No-Backpack extraction window (580s - 590s)
-            if 579.0 <= sim_t <= 590.0 and "doubao_stinger" in agent_world:
-                smx, smy, smz = agent_world["doubao_stinger"]
-                for si, sm in enumerate(vfx_pool["smokes"]):
-                    sm.location = (smx + (si - 1) * 4.2, smy + (si - 1) * 2.6, max(0.0, smz) + 1.9)
-
-            for v_obj in [vfx_pool["blast_ball"], vfx_pool["volt_dome"], vfx_pool["scan_ring"], vfx_pool["missile"]] + vfx_pool["smokes"]:
+            for v_obj in [
+                vfx_pool["blast_ball"], vfx_pool["volt_dome"], vfx_pool["scan_ring"], vfx_pool["missile"],
+                vfx_pool["fire_disc"], vfx_pool["knockdown_ring"], vfx_pool["flash_burst"],
+                vfx_pool["rotor_disc"], vfx_pool["strike_pillar"]
+            ] + vfx_pool["smokes"]:
                 v_obj.keyframe_insert(data_path="location", frame=f)
                 v_obj.keyframe_insert(data_path="scale", frame=f)
-            for sb in vfx_pool["scan_beams"]:
+            vfx_pool["rotor_disc"].keyframe_insert(data_path="rotation_euler", frame=f)
+            for sb in vfx_pool["scan_beams"] + [vfx_pool["knife_beam"]]:
                 sb.keyframe_insert(data_path="location", frame=f)
                 sb.keyframe_insert(data_path="rotation_euler", frame=f)
                 sb.keyframe_insert(data_path="scale", frame=f)
-            vfx_pool["blast_light"].keyframe_insert(data_path="location", frame=f)
-            vfx_pool["blast_light"].data.keyframe_insert(data_path="energy", frame=f)
+            for l_k in ("blast_light", "fire_light"):
+                vfx_pool[l_k].keyframe_insert(data_path="location", frame=f)
+                vfx_pool[l_k].data.keyframe_insert(data_path="energy", frame=f)
 
-            # Ascension Rocket Ignition & Liftoff Animation (`sim_t >= 1312.0s`)
+            # Ascension Rocket Ignition & Liftoff Animation (driven dynamically by `asc.st == "launch_countdown"` & `tm <= 12s`!)
             rocket_lift_z = rk_pad_z
             if rocket_root:
                 plume_obj = bpy.data.objects.get("Rocket_ExhaustPlume")
                 plume_l = bpy.data.objects.get("Rocket_IgnitionLight")
-                if sim_t >= 1314.0:
-                    dt_lift = sim_t - 1314.0
+                asc_st = f0.get("asc") or {}
+                asc_tm = float(asc_st.get("tm", 60.0)) + (float((f1.get("asc") or asc_st).get("tm", 60.0)) - float(asc_st.get("tm", 60.0))) * alpha
+                if asc_st.get("st") == "launch_countdown" and asc_tm <= 12.0:
+                    dt_lift = max(0.0, 12.0 - asc_tm)
                     rocket_lift_z = rk_pad_z + 1.35 * (dt_lift ** 2.05)
                     if plume_obj:
                         plume_obj.scale = (1.0, 1.0, 1.1 + 0.25 * math.sin(sim_t * 25.0))
@@ -1870,8 +1997,10 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                             deps = bpy.context.evaluated_depsgraph_get()
                             hit, hit_loc, _, _, hit_obj, _ = scene.ray_cast(deps, chest, ray_vec.normalized(), distance=ray_len)
                             if hit and hit_obj and (hit_obj.get("is_map_geometry") or (hit_obj.parent and hit_obj.parent.get("is_map_geometry"))):
-                                safe_d = max(1.05, (hit_loc - chest).length - 0.32)
+                                safe_d = max(0.22, min(ray_len, (hit_loc - chest).length - 0.34))
                                 des_cam = chest + ray_vec.normalized() * safe_d
+                                if safe_d < 0.95:
+                                    des_cam.z += (0.95 - safe_d) * 0.42
                         except Exception:
                             pass
                 cam_obj.location = (des_cam.x, des_cam.y, des_cam.z)

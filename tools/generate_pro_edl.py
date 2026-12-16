@@ -401,13 +401,59 @@ def build_auto_pro_edl(replay, fps=60):
             })
             idx += 1
 
-    total_video_s = sum((s["sim_time"][1] - s["sim_time"][0]) / s.get("time_scale", 1.0) for s in shots)
+    # Sort chronologically & keep all major kills/boss/extracts + diverse skill counters so Act 1 -> Act 6 Rocket Liftoff is intact!
+    shots.sort(key=lambda s: s["sim_time"][0])
+    must_keep = []
+    skill_picks = []
+    seen_skill_types = set()
+    for s in shots:
+        sub = s.get("subtitle", "")
+        is_minor_skill = "skill_counter" in s["id"]
+        if not is_minor_skill:
+            must_keep.append(s)
+        else:
+            sk_sig = next((kw for kw in ("虎蹲炮", "数据飞刀", "闪光巡飞器", "燃烧弹", "旋刃", "水泥", "破译扫描") if kw in sub), sub[:8])
+            if sk_sig not in seen_skill_types or len(skill_picks) < 7:
+                seen_skill_types.add(sk_sig)
+                skill_picks.append(s)
+
+    merged = sorted(must_keep + skill_picks[:8], key=lambda s: s["sim_time"][0])
+    # Deduplicate overlapping windows (< 2.5s apart) unless back-to-back kills
+    final_shots = []
+    for s in merged:
+        if final_shots and s["sim_time"][0] < final_shots[-1]["sim_time"][1] - 1.0 and "kill" not in s["id"]:
+            continue
+        final_shots.append(s)
+    final_shots = final_shots[:21]
+
+    # Ensure final shot is the Act-6 Low-Angle Ascension Rocket Ignition & Liftoff if match reached >= 1200s
+    if dur >= 1200.0 and (not final_shots or final_shots[-1].get("mode") != "rocket_cinematic"):
+        rk_owner = next((r["id"] for r in replay.get("roster", []) if "火箭" in (r.get("extract_way") or "")), "qwen_uluru")
+        final_shots.append({
+            "id": "pro_finale_rocket",
+            "act": "第六幕 · 飞升点火升空",
+            "sim_time": [round(max(0.0, dur - 11.5), 1), round(dur, 1)],
+            "time_scale": 1.0,
+            "mode": "rocket_cinematic",
+            "target": rk_owner,
+            "fov": 58,
+            "zone": "launch_bridge",
+            "transition": "stinger_cut",
+            "subtitle": "飞升者火箭点火升空！烈焰尾流拔地而起圆满收官",
+            "commentary": "倒计时归零，飞升者运载火箭四助推器同时点火拔地而起，绝密航天千万哈夫币圆满带出！",
+        })
+
+    for i, s in enumerate(final_shots, 1):
+        suffix = "_".join(s["id"].split("_")[2:]) if len(s["id"].split("_")) > 2 else "shot"
+        s["id"] = f"pro_{i:02d}_{suffix}"
+
+    total_video_s = sum((s["sim_time"][1] - s["sim_time"][0]) / s.get("time_scale", 1.0) for s in final_shots)
     return {
-        "version": "3.0-pro-esports",
+        "version": "3.6-pro-esports",
         "title": f"烽火杯 OB 精剪 · 绝密航天基地 (seed={seed})",
         "fps": fps,
         "estimated_duration_s": round(total_video_s, 2),
-        "shots": shots[:24],
+        "shots": final_shots,
     }
 
 
