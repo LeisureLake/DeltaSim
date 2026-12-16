@@ -1,14 +1,29 @@
+#!/usr/bin/env python3
 """
-Blender 4.x Non-Linear EDL Importer, Articulated 3P/1P Rig Builder & GLB Action Binder (v2.0)
-Upgrades:
-  - Auto-loads rigged `.glb` operators from `models/operators/<id>.glb` and binds Mixamo/unpacked
-    skeletal Actions (`Idle`, `Run`, `Fire`, `Heal`, `Dead`) automatically along `replay.json`!
-  - Falls back to a full 16-part articulated tactical humanoid hierarchy (head/helmet/visor, chest vest,
-    backpack, operator signature gear, 2-segment arms with 3D rifle, 2-segment legs with procedural walk swing)
-  - Builds 2.5D elevated floors (CEO 4F 12m, Central Control 2F 6m, Bridge Container 4.5m)
-  - Materializes 3D Operator Skill Objects (Uluru Concrete Cover walls, Luna Electric Dome, Hackclaw Scan Lines)
-  - Supports true 1P Weapon Viewmodel camera socket (`mode == "1p"`), 3P Over-Shoulder, and Drone Spline
-    with `Timeline Markers` multi-camera cuts & per-zone VRAM Collection Culling.
+DeltaSim v3.0 — Blender 4.x / 5.x Pro Esports EDL Importer & Cinematic Render Pipeline
+(`tools/blender_import_edl.py`)
+
+Compatible with Blender 4.2+ and Blender 5.x (including Blender 5.4.0 Alpha on RTX 4080 SUPER).
+Features:
+  1. Full CLI workflow: `--models-dir`, `--save-blend`, `--engine` (CYCLES / EEVEE auto-resolved
+     across Blender 4.x & 5.x), `--samples`, `--res`, `--fps`, `--shot`, `--format`, `--render`,
+     plus automatic NVIDIA OptiX / CUDA / Metal GPU acceleration.
+  2. Cinematic Atmosphere & Post: Nishita Sky + Golden-Dusk Sun + Bounded Coastal Volume Fog
+     (Principled Volume domain), AgX Medium-High Contrast color management, Motion Blur,
+     Camera DoF tracking observed operator, and version-safe Compositor Fog-Glow Glare.
+  3. Space City 3D Stage: Auto-loads `models/map/space_city.glb` when present; otherwise builds
+     1:1 aerial-textured Space City terrain (`data/space_city_base.jpg`), rippled ocean plane,
+     PBR weathered concrete buildings, CEO 4F skybridges (+12m), Central Control 2F terrace (+6m),
+     Sea-Crossing Launch Bridge (+4.5m ambush containers, piers, guardrails), and Launch Gantry + Rocket.
+  4. Materialized 3D Combat & Skill VFX: Muzzle flash cones + dynamic point lights + high-speed
+     emissive bullet tracers, Uluru concrete walls & winged loitering missiles, Vyron magnetic bomb
+     & blast fireball, Luna cyan electric dome, Hackclaw scan ring & red tracking beams, Stinger
+     Principled-Volume smoke clouds, Boss Desmoulins M700 red sniper laser & shielded battle tanks,
+     and Ascension Rocket ignition plume + liftoff.
+  5. GLB Skeletal NLA State Machine & Pro Camera Grammar: Auto-slices `Idle / Run / Fire / Heal / Death`
+     actions onto NLA tracks when rigged `.glb` operators exist, falls back to 16-part articulated
+     humanoid rig, and supports `3p_follow`, `1p` (with 3D viewmodel rifle, breathing, sway & recoil),
+     `free_spline` drone orbit, `rocket_cinematic` liftoff tracking, and `slowmo_window` speed ramps.
 """
 import argparse
 import json
@@ -21,6 +36,7 @@ try:
     import mathutils
 except ImportError:
     bpy = None
+    mathutils = None
 
 
 ZONE_CULL_MAP = {
@@ -31,131 +47,815 @@ ZONE_CULL_MAP = {
 
 
 def map_xy_to_blender(px, py, z=0.0, px_per_m=2.2):
-    wx = (px - 700.0) / px_per_m
-    wy = -(py - 925.0) / px_per_m
-    return (wx, wy, z)
+    wx = (float(px) - 700.0) / px_per_m
+    wy = -(float(py) - 925.0) / px_per_m
+    return (wx, wy, float(z))
 
 
-def make_mat(name, hex_rgb, emission=0.0, alpha=1.0):
+def hex_to_rgba(hex_rgb, alpha=1.0):
+    h = hex_rgb.lstrip("#")
+    if len(h) != 6:
+        return (0.22, 0.74, 0.97, alpha)
+    r, g, b = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    return (r, g, b, alpha)
+
+
+def set_bsdf_input(bsdf, names, val):
+    for n in names:
+        if n in bsdf.inputs:
+            bsdf.inputs[n].default_value = val
+            return True
+    return False
+
+
+def make_mat(name, hex_rgb, roughness=0.55, metallic=0.15, emission=0.0, alpha=1.0, noise_bump=0.0):
     mat = bpy.data.materials.get(name)
     if mat:
         return mat
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    h = hex_rgb.lstrip("#")
-    r, g, b = [int(h[i:i+2], 16) / 255.0 for i in (0, 2, 4)]
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    rgba = hex_to_rgba(hex_rgb, alpha)
     if bsdf:
-        bsdf.inputs["Base Color"].default_value = (r, g, b, alpha)
-        if "Emission Color" in bsdf.inputs:
-            bsdf.inputs["Emission Color"].default_value = (r, g, b, 1.0)
-            bsdf.inputs["Emission Strength"].default_value = emission
-        if alpha < 1.0 and "Alpha" in bsdf.inputs:
-            bsdf.inputs["Alpha"].default_value = alpha
+        set_bsdf_input(bsdf, ["Base Color"], rgba)
+        set_bsdf_input(bsdf, ["Roughness"], roughness)
+        set_bsdf_input(bsdf, ["Metallic"], metallic)
+        if emission > 0.0:
+            set_bsdf_input(bsdf, ["Emission Color", "Emission"], (rgba[0], rgba[1], rgba[2], 1.0))
+            set_bsdf_input(bsdf, ["Emission Strength"], emission)
+        if alpha < 1.0:
+            set_bsdf_input(bsdf, ["Alpha"], alpha)
+            if hasattr(mat, "blend_method"):
+                try:
+                    mat.blend_method = "BLEND"
+                except Exception:
+                    pass
+
+        if noise_bump > 0.0:
+            tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+            noise = nt.nodes.new("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value = 16.0
+            noise.inputs["Detail"].default_value = 6.0
+            ramp = nt.nodes.new("ShaderNodeValToRGB")
+            ramp.color_ramp.elements[0].color = (max(0.1, roughness - 0.18),) * 3 + (1.0,)
+            ramp.color_ramp.elements[1].color = (min(0.98, roughness + 0.18),) * 3 + (1.0,)
+            bump = nt.nodes.new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = noise_bump
+            bump.inputs["Distance"].default_value = 0.08
+            nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+            nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+            nt.links.new(ramp.outputs["Color"], bsdf.inputs["Roughness"])
+            nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+            nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     return mat
 
 
-def ensure_map_and_platforms(map_data, root_dir):
-    if bpy.data.collections.get("SpaceCity_Stage"):
-        return
+def make_volume_smoke_mat(name, hex_rgb="#cbd5e1", density=0.45, emission=0.0):
+    mat = bpy.data.materials.get(name)
+    if mat:
+        return mat
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    rgba = hex_to_rgba(hex_rgb, 1.0)
+    vol.inputs["Color"].default_value = rgba
+    vol.inputs["Density"].default_value = density
+    if "Anisotropy" in vol.inputs:
+        vol.inputs["Anisotropy"].default_value = 0.52
+    if emission > 0.0 and "Emission Strength" in vol.inputs:
+        vol.inputs["Emission Strength"].default_value = emission
+        vol.inputs["Emission Color"].default_value = rgba
+    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
+    return mat
+
+
+def make_ground_image_mat(img_path):
+    mat = bpy.data.materials.get("Mat_SpaceCity_AerialGround")
+    if mat:
+        return mat
+    if not img_path or not os.path.isfile(img_path):
+        return make_mat("Mat_SpaceCity_AerialGround", "#111923", roughness=0.86, metallic=0.08, noise_bump=0.18)
+
+    mat = bpy.data.materials.new(name="Mat_SpaceCity_AerialGround")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(img_path, check_existing=True)
+    tex.extension = "CLIP"
+
+    # Darken/grade slightly for realistic PBR contrast under sun + Nishita sky
+    bc = nt.nodes.new("ShaderNodeBrightContrast")
+    bc.inputs["Bright"].default_value = -0.05
+    bc.inputs["Contrast"].default_value = 0.14
+
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.16
+    bump.inputs["Distance"].default_value = 0.12
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.45, 0.45, 0.45, 1.0)
+    ramp.color_ramp.elements[1].color = (0.92, 0.92, 0.92, 1.0)
+
+    nt.links.new(tex.outputs["Color"], bc.inputs["Color"])
+    nt.links.new(bc.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Color"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Roughness"])
+    nt.links.new(tex.outputs["Color"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    set_bsdf_input(bsdf, ["Metallic"], 0.06)
+    return mat
+
+
+def link_exclusively(obj, target_col):
+    for c in list(obj.users_collection):
+        c.objects.unlink(obj)
+    target_col.objects.link(obj)
+
+
+def add_box(name, loc, scale, mat, col, rot=(0.0, 0.0, 0.0), parent=None):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    if mat:
+        o.data.materials.append(mat)
+    if parent:
+        o.parent = parent
+    link_exclusively(o, col)
+    return o
+
+
+def add_cyl(name, loc, radius, depth, mat, col, rot=(0.0, 0.0, 0.0), vertices=16, parent=None):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=depth, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.name = name
+    if mat:
+        o.data.materials.append(mat)
+    if parent:
+        o.parent = parent
+    link_exclusively(o, col)
+    return o
+
+
+def add_cone(name, loc, r1, r2, depth, mat, col, rot=(0.0, 0.0, 0.0), vertices=14, parent=None):
+    bpy.ops.mesh.primitive_cone_add(vertices=vertices, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.name = name
+    if mat:
+        o.data.materials.append(mat)
+    if parent:
+        o.parent = parent
+    link_exclusively(o, col)
+    return o
+
+
+def add_sphere(name, loc, radius, mat, col, segments=16, ring_count=10, parent=None):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=ring_count, radius=radius, location=loc)
+    o = bpy.context.active_object
+    o.name = name
+    if mat:
+        o.data.materials.append(mat)
+    if parent:
+        o.parent = parent
+    link_exclusively(o, col)
+    return o
+
+
+def configure_render_and_gpu(scene, engine_req, samples, res_str, fps):
+    # Resolve render engine dynamically across Blender 4.x (`BLENDER_EEVEE_NEXT`) and 5.x (`BLENDER_EEVEE`)
+    avail_engines = [it.identifier for it in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    req = (engine_req or "CYCLES").upper()
+    if req in ("EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        for cand in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+            if cand in avail_engines:
+                scene.render.engine = cand
+                break
+    elif req in avail_engines:
+        scene.render.engine = req
+    elif "CYCLES" in avail_engines:
+        scene.render.engine = "CYCLES"
+
+    print(f"[DeltaSim Blender v3.0] Selected Render Engine: {scene.render.engine} (available: {avail_engines})")
+
+    if "x" in res_str.lower():
+        rw, rh = [int(x) for x in res_str.lower().split("x", 1)]
+    else:
+        rw, rh = 1920, 1080
+    scene.render.resolution_x = rw
+    scene.render.resolution_y = rh
+    scene.render.resolution_percentage = 100
+    scene.render.fps = int(fps)
+    scene.render.use_motion_blur = True
+    scene.render.motion_blur_shutter = 0.45
+
+    if scene.render.engine == "CYCLES":
+        scene.cycles.samples = int(samples)
+        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.adaptive_threshold = 0.025
+        scene.cycles.use_denoising = True
+        scene.cycles.max_bounces = 6
+        scene.cycles.volume_bounces = 1
+        # Auto-enable NVIDIA OptiX / CUDA / HIP / Metal GPU!
+        try:
+            prefs = bpy.context.preferences
+            cprefs = prefs.addons["cycles"].preferences
+            chosen_backend = None
+            for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+                try:
+                    cprefs.compute_device_type = backend
+                    if hasattr(cprefs, "refresh_devices"):
+                        cprefs.refresh_devices()
+                    elif hasattr(cprefs, "get_devices"):
+                        cprefs.get_devices()
+                    gpu_devs = [d for d in cprefs.devices if d.type != "CPU"]
+                    if gpu_devs:
+                        for d in cprefs.devices:
+                            d.use = (d.type != "CPU")
+                        chosen_backend = backend
+                        print(f"[DeltaSim Blender v3.0] GPU Enabled via {backend}: {[d.name for d in gpu_devs]}")
+                        break
+                except Exception:
+                    continue
+            if chosen_backend:
+                scene.cycles.device = "GPU"
+                for d in cprefs.devices:
+                    if d.type != "CPU" and hasattr(scene.cycles, "denoiser"):
+                        try:
+                            if chosen_backend == "OPTIX":
+                                scene.cycles.denoiser = "OPTIX"
+                        except Exception:
+                            pass
+            else:
+                print("[DeltaSim Blender v3.0] No dedicated GPU backend detected; using CPU.")
+        except Exception as exc:
+            print(f"[DeltaSim Blender v3.0] GPU auto-config warning: {exc}")
+    else:
+        if hasattr(scene, "eevee"):
+            for attr in ("taa_render_samples", "samples"):
+                if hasattr(scene.eevee, attr):
+                    try:
+                        setattr(scene.eevee, attr, int(samples))
+                    except Exception:
+                        pass
+            if hasattr(scene.eevee, "use_raytracing"):
+                try:
+                    scene.eevee.use_raytracing = True
+                except Exception:
+                    pass
+
+
+def configure_world_lighting_and_post(scene, stage_col):
+    # Remove default Cube / Light if starting from factory startup scene
+    for default_name in ("Cube", "Light"):
+        o = bpy.data.objects.get(default_name)
+        if o and o.type in ("MESH", "LIGHT") and len(o.data.users if o.data else []) <= 1:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    # 1. Nishita Physical Sky World
+    world = scene.world or bpy.data.worlds.new("SpaceCity_World")
+    scene.world = world
+    world.use_nodes = True
+    wnt = world.node_tree
+    wnt.nodes.clear()
+    w_out = wnt.nodes.new("ShaderNodeOutputWorld")
+    w_bg = wnt.nodes.new("ShaderNodeBackground")
+    w_bg.inputs["Strength"].default_value = 0.72
+    try:
+        w_sky = wnt.nodes.new("ShaderNodeTexSky")
+        sky_enums = [it.identifier for it in w_sky.bl_rna.properties["sky_type"].enum_items]
+        for cand in ("NISHITA", "MULTIPLE_SCATTERING", "HOSEK_WILKIE", "PREETHAM"):
+            if cand in sky_enums:
+                w_sky.sky_type = cand
+                break
+        for attr, val in [("sun_elevation", math.radians(17.5)), ("sun_rotation", math.radians(62.0)), ("air_density", 1.25), ("dust_density", 1.45)]:
+            if hasattr(w_sky, attr):
+                setattr(w_sky, attr, val)
+        wnt.links.new(w_sky.outputs["Color"], w_bg.inputs["Color"])
+    except Exception:
+        w_bg.inputs["Color"].default_value = (0.12, 0.18, 0.28, 1.0)
+    wnt.links.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
+
+    # 2. Golden-Dusk Tactical Sun + Cool Rim Sun
+    if not bpy.data.objects.get("SpaceCity_KeySun"):
+        sun_data = bpy.data.lights.new(name="SpaceCity_KeySunData", type="SUN")
+        sun_data.energy = 3.8
+        sun_data.color = (1.0, 0.88, 0.74)
+        if hasattr(sun_data, "angle"):
+            sun_data.angle = math.radians(1.6)
+        sun_obj = bpy.data.objects.new("SpaceCity_KeySun", sun_data)
+        sun_obj.rotation_euler = (math.radians(68.0), math.radians(12.0), math.radians(52.0))
+        stage_col.objects.link(sun_obj)
+
+        rim_data = bpy.data.lights.new(name="SpaceCity_FillSunData", type="SUN")
+        rim_data.energy = 0.9
+        rim_data.color = (0.58, 0.78, 1.0)
+        rim_obj = bpy.data.objects.new("SpaceCity_FillSun", rim_data)
+        rim_obj.rotation_euler = (math.radians(52.0), 0.0, math.radians(-128.0))
+        stage_col.objects.link(rim_obj)
+
+    # 3. Bounded Coastal Atmospheric Fog Domain (gives coastal haze & light shafts without blackening sky!)
+    if not bpy.data.objects.get("SpaceCity_CoastalFogDomain"):
+        fog_mat = make_volume_smoke_mat("Mat_CoastalHazeVolume", "#94a3b8", density=0.0014, emission=0.0)
+        fog_box = add_box("SpaceCity_CoastalFogDomain", (0.0, 0.0, 26.0), (740.0, 960.0, 62.0), fog_mat, stage_col)
+        fog_box.display_type = "WIRE"
+
+    # 4. AgX Cinematic Color Management
+    try:
+        vt_items = [it.identifier for it in scene.view_settings.bl_rna.properties["view_transform"].enum_items]
+        if "AgX" in vt_items:
+            scene.view_settings.view_transform = "AgX"
+            look_items = [it.identifier for it in scene.view_settings.bl_rna.properties["look"].enum_items]
+            for lk in ("AgX - Medium High Contrast", "Medium High Contrast"):
+                if lk in look_items:
+                    scene.view_settings.look = lk
+                    break
+        elif "Filmic" in vt_items:
+            scene.view_settings.view_transform = "Filmic"
+        scene.view_settings.exposure = 0.15
+    except Exception as exc:
+        print(f"[DeltaSim Blender v3.0] Color management note: {exc}")
+
+    # 5. Version-Safe Compositor Fog-Glow Glare (supports Blender 4.x `scene.node_tree` & Blender 5.x `compositing_node_group`)
+    try:
+        nt = None
+        if hasattr(scene, "use_nodes"):
+            scene.use_nodes = True
+            nt = getattr(scene, "node_tree", None)
+        if nt is None and hasattr(scene, "compositing_node_group"):
+            if scene.compositing_node_group is None:
+                scene.compositing_node_group = bpy.data.node_groups.new("SpaceCity_Comp", "CompositorNodeTree")
+            nt = scene.compositing_node_group
+        if nt is not None:
+            rl = next((n for n in nt.nodes if n.bl_idname == "CompositorNodeRLayers"), None)
+            comp = next((n for n in nt.nodes if n.bl_idname in ("CompositorNodeComposite", "NodeGroupOutput")), None)
+            if rl and comp and not any(n.bl_idname == "CompositorNodeGlare" for n in nt.nodes):
+                glare = nt.nodes.new("CompositorNodeGlare")
+                if hasattr(glare, "glare_type"):
+                    glare.glare_type = "FOG_GLOW"
+                if hasattr(glare, "threshold"):
+                    glare.threshold = 1.1
+                elif "Threshold" in glare.inputs:
+                    glare.inputs["Threshold"].default_value = 1.1
+                out_sock = rl.outputs.get("Image") or rl.outputs[0]
+                in_sock = comp.inputs.get("Image") or comp.inputs[0]
+                nt.links.new(out_sock, glare.inputs[0])
+                nt.links.new(glare.outputs[0], in_sock)
+    except Exception as exc:
+        print(f"[DeltaSim Blender v3.0] Compositor glare skipped cleanly on this Blender build: {exc}")
+
+
+def ensure_map_and_platforms(map_data, models_dir, base_map_img):
+    existing_col = bpy.data.collections.get("SpaceCity_Stage")
+    if existing_col:
+        return existing_col, bpy.data.objects.get("Ascension_RocketRoot")
+
     col = bpy.data.collections.new("SpaceCity_Stage")
     bpy.context.scene.collection.children.link(col)
 
-    glb_map = os.path.join(root_dir, "models", "map", "space_city.glb")
+    configure_world_lighting_and_post(bpy.context.scene, col)
+
+    px_per_m = float(map_data.get("px_per_meter", 2.2))
+    map_w_m = float(map_data.get("size", {}).get("w", 1400)) / px_per_m
+    map_h_m = float(map_data.get("size", {}).get("h", 1850)) / px_per_m
+
+    # Coastal Ocean Surround Plane
+    mat_ocean = make_mat("Mat_SpaceCity_Ocean", "#061523", roughness=0.16, metallic=0.35, noise_bump=0.22)
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, -0.35))
+    ocean = bpy.context.active_object
+    ocean.name = "SpaceCity_Ocean"
+    ocean.scale = (1800.0, 1800.0, 1.0)
+    ocean.data.materials.append(mat_ocean)
+    link_exclusively(ocean, col)
+
+    # Check external high-detail Space City GLB first!
+    glb_map = os.path.join(models_dir, "map", "space_city.glb")
     if os.path.isfile(glb_map):
+        print(f"[DeltaSim Blender v3.0] Loading external Space City map GLB: {glb_map}")
+        before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=glb_map)
+        for obj in set(bpy.data.objects) - before:
+            link_exclusively(obj, col)
+    else:
+        # 1:1 Aerial-Textured Space City Terrain Ground
+        mat_ground = make_ground_image_mat(base_map_img)
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, 0.0, 0.0))
+        grd = bpy.context.active_object
+        grd.name = "SpaceCity_AerialGround"
+        grd.scale = (map_w_m, map_h_m, 1.0)
+        grd.data.materials.append(mat_ground)
+        link_exclusively(grd, col)
+
+        mat_bldg = make_mat("Mat_SpaceCity_Concrete", "#263241", roughness=0.74, metallic=0.12, noise_bump=0.28)
+        mat_core = make_mat("Mat_SpaceCity_CoreTower", "#2d3f58", roughness=0.52, metallic=0.32, noise_bump=0.18)
+        mat_glass = make_mat("Mat_SpaceCity_WindowBand", "#0c192c", roughness=0.14, metallic=0.65, emission=0.25)
+        mat_steel = make_mat("Mat_SpaceCity_Steel", "#475569", roughness=0.38, metallic=0.72, noise_bump=0.10)
+        mat_asphalt = make_mat("Mat_SpaceCity_BridgeDeck", "#1e242b", roughness=0.84, metallic=0.06, noise_bump=0.25)
+        mat_cont_orange = make_mat("Mat_Container_Orange", "#b45309", roughness=0.55, metallic=0.42, noise_bump=0.20)
+        mat_cont_blue = make_mat("Mat_Container_Blue", "#1d4ed8", roughness=0.55, metallic=0.42, noise_bump=0.20)
+        mat_jam = make_mat("Mat_Haavk_Jammer", "#a855f7", roughness=0.3, metallic=0.5, emission=3.5)
+
+        # 12 Space City Buildings + Rooftop Parapets & Glowing Tactical Window Bands
+        for idx, pts in enumerate(map_data.get("buildings", [])):
+            if len(pts) < 3:
+                continue
+            mesh = bpy.data.meshes.new(f"BldgMesh_{idx:02d}")
+            h = 21.0 if idx in (1, 8) else (16.5 if idx == 0 else 11.5)
+            verts_b = [map_xy_to_blender(p[0], p[1], 0.0, px_per_m) for p in pts]
+            verts_t = [map_xy_to_blender(p[0], p[1], h, px_per_m) for p in pts]
+            n = len(pts)
+            faces = [list(range(n)), list(range(n, 2 * n))] + [
+                [i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)
+            ]
+            mesh.from_pydata(verts_b + verts_t, [], faces)
+            mesh.update()
+            obj = bpy.data.objects.new(f"SpaceCity_Bldg_{idx:02d}", mesh)
+            obj.data.materials.append(mat_core if idx in (0, 1, 2, 5, 7, 8) else mat_bldg)
+            col.objects.link(obj)
+
+            # Rooftop HVAC & glowing tactical floor strip
+            cx = sum(v[0] for v in verts_b) / n
+            cy = sum(v[1] for v in verts_b) / n
+            bw = max(v[0] for v in verts_b) - min(v[0] for v in verts_b)
+            bh = max(v[1] for v in verts_b) - min(v[1] for v in verts_b)
+            add_box(f"BldgBand_{idx:02d}", (cx, cy, h * 0.58), (bw * 0.96, bh * 0.96, 1.1), mat_glass, col)
+            add_box(f"BldgHVAC_{idx:02d}", (cx + bw * 0.15, cy, h + 0.8), (min(4.2, bw * 0.28), min(3.2, bh * 0.25), 1.6), mat_steel, col)
+
+        lms = map_data.get("landmarks", {})
+
+        # CEO 4F Elevated Skybridges (+12.0m connecting CEO Tower to Centrifuge, Blue, Buoyancy, Black)
+        if "poi_ceo" in lms:
+            cx, cy, _ = map_xy_to_blender(lms["poi_ceo"]["x"], lms["poi_ceo"]["y"], 0.0, px_per_m)
+            add_box("CEO_4F_Deck", (cx, cy, 11.8), (16.5, 16.5, 0.55), mat_steel, col)
+            for nb_key in ("poi_centrifuge", "poi_blue", "poi_buoyancy", "poi_black"):
+                if nb_key in lms:
+                    nx, ny, _ = map_xy_to_blender(lms[nb_key]["x"], lms[nb_key]["y"], 0.0, px_per_m)
+                    mx, my = (cx + nx) * 0.5, (cy + ny) * 0.5
+                    dist = math.hypot(nx - cx, ny - cy)
+                    ang = math.atan2(ny - cy, nx - cx)
+                    add_box(f"Skybridge_{nb_key}", (mx, my, 11.7), (dist * 0.72, 3.6, 0.45), mat_steel, col, rot=(0, 0, ang))
+                    add_box(f"SkybridgeRailL_{nb_key}", (mx - math.sin(ang) * 1.7, my + math.cos(ang) * 1.7, 12.45), (dist * 0.72, 0.15, 1.1), mat_glass, col, rot=(0, 0, ang))
+                    add_box(f"SkybridgeRailR_{nb_key}", (mx + math.sin(ang) * 1.7, my - math.cos(ang) * 1.7, 12.45), (dist * 0.72, 0.15, 1.1), mat_glass, col, rot=(0, 0, ang))
+
+        # Central Control 2F Overhanging Terrace (+6.0m) & Central Suspension Bridge
+        if "poi_ctrl_in" in lms:
+            tx, ty, _ = map_xy_to_blender(lms["poi_ctrl_in"]["x"], lms["poi_ctrl_in"]["y"], 0.0, px_per_m)
+            add_box("Ctrl_2F_Terrace", (tx, ty, 5.85), (22.0, 11.5, 0.45), mat_steel, col)
+            add_box("Ctrl_2F_Parapet", (tx, ty - 5.5, 6.6), (22.0, 0.28, 1.1), mat_bldg, col)
+            for px_off in (-8.5, 0.0, 8.5):
+                add_cyl(f"Ctrl_2F_Pillar_{px_off}", (tx + px_off, ty - 4.8, 2.9), 0.35, 5.8, mat_steel, col)
+
+        # Sea-Crossing Launch Bridge (Deck + Sea Piers + Guardrails + Overhead Trusses + +4.5m Ambush Containers)
+        if "ascension_take" in lms and "ascension_terminal" in lms:
+            b1x, b1y, _ = map_xy_to_blender(608.0, 1106.0, 0.0, px_per_m)
+            b2x, b2y, _ = map_xy_to_blender(548.0, 1304.0, 0.0, px_per_m)
+            bmx, bmy = (b1x + b2x) * 0.5, (b1y + b2y) * 0.5
+            blen = math.hypot(b2x - b1x, b2y - b1y)
+            bang = math.atan2(b2y - b1y, b2x - b1x)
+            add_box("LaunchBridge_Deck", (bmx, bmy, 1.15), (blen, 15.5, 0.65), mat_asphalt, col, rot=(0, 0, bang))
+            for side in (-1, 1):
+                rx = bmx - math.sin(bang) * 7.4 * side
+                ry = bmy + math.cos(bang) * 7.4 * side
+                add_box(f"LaunchBridge_Guard_{side}", (rx, ry, 2.05), (blen, 0.32, 1.2), mat_steel, col, rot=(0, 0, bang))
+            for frac in (-0.35, -0.12, 0.12, 0.35):
+                px_i = bmx + math.cos(bang) * blen * frac
+                py_i = bmy + math.sin(bang) * blen * frac
+                add_cyl(f"LaunchBridge_Pier_{frac}", (px_i, py_i, -0.4), 1.4, 3.2, mat_bldg, col)
+                add_box(f"LaunchBridge_Portal_{frac}", (px_i, py_i, 7.2), (0.6, 15.6, 0.6), mat_steel, col, rot=(0, 0, bang))
+
+        if "bridge_camp" in lms:
+            ccx, ccy, _ = map_xy_to_blender(lms["bridge_camp"]["x"], lms["bridge_camp"]["y"], 0.0, px_per_m)
+            add_box("Bridge_Container_LowerA", (ccx, ccy, 2.65), (2.6, 6.2, 2.3), mat_cont_orange, col, rot=(0, 0, -1.18))
+            add_box("Bridge_Container_LowerB", (ccx + 2.8, ccy - 1.2, 2.65), (2.6, 6.2, 2.3), mat_cont_blue, col, rot=(0, 0, -1.15))
+            add_box("Bridge_Container_Top45m", (ccx + 0.4, ccy - 0.2, 4.15), (2.6, 6.2, 0.8), mat_cont_orange, col, rot=(0, 0, -1.18))
+
+        # Blue Room & Centrifuge Interior Switch Platforms (+3.5m)
+        for sw_key in ("poi_blue", "poi_centrifuge"):
+            if sw_key in lms:
+                sx, sy, _ = map_xy_to_blender(lms[sw_key]["x"], lms[sw_key]["y"], 0.0, px_per_m)
+                add_box(f"Platform_{sw_key}", (sx, sy, 3.3), (11.0, 9.0, 0.4), mat_steel, col)
+
+        # Haavk Core Signal Jamming Perimeter Beacons
+        jz = map_data.get("core_jam_zone")
+        if jz:
+            jx1, jy1, _ = map_xy_to_blender(jz["x1"], jz["y1"], 0.0, px_per_m)
+            jx2, jy2, _ = map_xy_to_blender(jz["x2"], jz["y2"], 0.0, px_per_m)
+            for c_idx, (px_c, py_c) in enumerate([(jx1, jy1), (jx2, jy1), (jx2, jy2), (jx1, jy2)]):
+                add_cyl(f"Haavk_JamBeacon_{c_idx}", (px_c, py_c, 3.0), 0.35, 6.0, mat_jam, col)
+
+    # Rocket Launch Pad, Lattice Gantry Tower & Animated Ascension Rocket (built even with external map unless already present)
+    rocket_root = bpy.data.objects.get("Ascension_RocketRoot")
+    lms = map_data.get("landmarks", {})
+    if not rocket_root and "extract_rocket" in lms:
+        rx, ry, _ = map_xy_to_blender(lms["extract_rocket"]["x"], lms["extract_rocket"]["y"], 0.0, px_per_m)
+        mat_pad = make_mat("Mat_LaunchPad", "#334155", roughness=0.7, metallic=0.35, noise_bump=0.2)
+        mat_gantry = make_mat("Mat_GantryTruss", "#64748b", roughness=0.42, metallic=0.78)
+        mat_rocket_white = make_mat("Mat_RocketHull", "#f1f5f9", roughness=0.28, metallic=0.45)
+        mat_rocket_red = make_mat("Mat_RocketNose", "#dc2626", roughness=0.34, metallic=0.30)
+        mat_plume = make_mat("Mat_RocketPlume", "#f97316", roughness=0.1, emission=24.0)
+
+        add_box("Rocket_LaunchPadBase", (rx, ry, 1.5), (22.0, 22.0, 3.0), mat_pad, col)
+        # Umbilical Steel Gantry Tower next to Rocket
+        gx, gy = rx + 6.2, ry + 2.5
+        for dx, dy in [(-1.6, -1.6), (1.6, -1.6), (-1.6, 1.6), (1.6, 1.6)]:
+            add_cyl(f"Gantry_Leg_{dx}_{dy}", (gx + dx, gy + dy, 19.0), 0.28, 34.0, mat_gantry, col)
+        for lv in range(6, 35, 6):
+            add_box(f"Gantry_Deck_{lv}", (gx, gy, float(lv)), (3.8, 3.8, 0.28), mat_gantry, col)
+        add_box("Gantry_UmbilicalArm", (rx + 3.1, ry + 1.2, 24.0), (5.6, 0.9, 0.8), mat_gantry, col)
+
+        rocket_root = bpy.data.objects.new("Ascension_RocketRoot", None)
+        col.objects.link(rocket_root)
+        rocket_root.location = (rx, ry, 3.0)
+
+        add_cyl("Rocket_CoreStage", (0, 0, 14.0), 2.3, 28.0, mat_rocket_white, col, vertices=24, parent=rocket_root)
+        add_cone("Rocket_NoseFairing", (0, 0, 31.5), 2.3, 0.05, 7.0, mat_rocket_red, col, vertices=24, parent=rocket_root)
+        for b_ang in (0, 90, 180, 270):
+            rad = math.radians(b_ang)
+            bx, by = math.cos(rad) * 2.9, math.sin(rad) * 2.9
+            add_cyl(f"Rocket_Booster_{b_ang}", (bx, by, 8.0), 0.85, 15.0, mat_rocket_white, col, vertices=16, parent=rocket_root)
+            add_cone(f"Rocket_BoosterCone_{b_ang}", (bx, by, 16.8), 0.85, 0.05, 2.6, mat_rocket_red, col, vertices=16, parent=rocket_root)
+
+        plume = add_cone("Rocket_ExhaustPlume", (0, 0, -5.5), 0.6, 4.2, 11.0, mat_plume, col, vertices=16, parent=rocket_root)
+        plume_l_data = bpy.data.lights.new("Rocket_IgnitionLightData", type="POINT")
+        plume_l_data.color = (1.0, 0.55, 0.15)
+        plume_l_data.energy = 0.0
+        plume_light = bpy.data.objects.new("Rocket_IgnitionLight", plume_l_data)
+        plume_light.parent = rocket_root
+        plume_light.location = (0, 0, -2.5)
+        col.objects.link(plume_light)
+
+    return col, rocket_root
+
+
+def discover_glb_armature_and_actions(imported_objs):
+    """Finds Armature and matches skeletal Actions (`idle`, `run`, `fire`, `heal`, `death`)."""
+    arm = next((o for o in imported_objs if o.type == "ARMATURE"), None)
+    if not arm:
+        return None, {}
+
+    action_map = {}
+    patterns = {
+        "death": ("death", "dead", "die", "down"),
+        "fire": ("fire", "shoot", "attack", "aim", "rifle_fire"),
+        "heal": ("heal", "med", "stim", "use", "reload"),
+        "run": ("run", "sprint", "walk", "jog", "move"),
+        "idle": ("idle", "stand", "ready", "rifle_idle"),
+    }
+    for act in bpy.data.actions:
+        low = act.name.lower()
+        for state_key, kws in patterns.items():
+            if state_key not in action_map and any(kw in low for kw in kws):
+                action_map[state_key] = act
+    return arm, action_map
+
+
+def bind_glb_nla_state_machine(rig_info, state_samples):
+    """Slices frame-by-frame `(frame, state_name)` into smooth NLA Action strips on the GLB Armature."""
+    arm = rig_info.get("armature")
+    amap = rig_info.get("actions") or {}
+    if not arm or not amap or not state_samples:
         return
 
-    mat_bldg = make_mat("Mat_SpaceCity_Bldg", "#1e293b")
-    mat_plat = make_mat("Mat_SpaceCity_Plat", "#334155")
+    if not arm.animation_data:
+        arm.animation_data_create()
+    # Clear active action so NLA track drives playback cleanly
+    arm.animation_data.action = None
+    track = arm.animation_data.nla_tracks.new()
+    track.name = f"DeltaSim_AI_StateMachine_{rig_info['id']}"
 
-    for idx, pts in enumerate(map_data.get("buildings", [])):
-        mesh = bpy.data.meshes.new(f"BldgMesh_{idx}")
-        verts_bottom = [map_xy_to_blender(p[0], p[1], 0.0) for p in pts]
-        h = 18.0 if idx in (0, 8) else 11.5
-        verts_top = [map_xy_to_blender(p[0], p[1], h) for p in pts]
-        n = len(pts)
-        faces = [list(range(n)), list(range(n, 2 * n))] + [[i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)]
-        mesh.from_pydata(verts_bottom + verts_top, [], faces)
-        mesh.update()
-        obj = bpy.data.objects.new(f"SpaceCity_Bldg_{idx:02d}", mesh)
-        obj.data.materials.append(mat_bldg)
-        col.objects.link(obj)
+    # Group contiguous state runs
+    segments = []
+    cur_state = state_samples[0][1]
+    seg_start = state_samples[0][0]
+    prev_f = seg_start
+    for f, st in state_samples[1:]:
+        if st != cur_state or (f - prev_f) > 12:
+            segments.append((seg_start, max(seg_start + 1, prev_f), cur_state))
+            cur_state = st
+            seg_start = f
+        prev_f = f
+    segments.append((seg_start, max(seg_start + 1, prev_f), cur_state))
 
-    # 2.5D Elevated Tactical Platforms (CEO 4F, Ctrl 2F, Bridge Container 4.5m)
-    lms = map_data.get("landmarks", {})
-    for key, hz, sx, sy in [("poi_ceo", 12.0, 14.0, 14.0), ("poi_ctrl_in", 6.0, 16.0, 10.0), ("bridge_camp", 4.5, 6.0, 11.0)]:
-        if key in lms:
-            wx, wy, _ = map_xy_to_blender(lms[key]["x"], lms[key]["y"], 0.0)
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(wx, wy, hz - 0.35))
-            p_obj = bpy.context.active_object
-            p_obj.name = f"Platform_{key}"
-            p_obj.scale = (sx, sy, 0.7)
-            p_obj.data.materials.append(mat_plat)
+    for sf, ef, st in segments:
+        act = amap.get(st) or amap.get("idle") or next(iter(amap.values()), None)
+        if not act:
+            continue
+        try:
+            strip = track.strips.new(name=f"{st}_{sf}", start=int(sf), action=act)
+            strip.frame_end = int(max(sf + 1, ef))
+            act_len = max(1.0, act.frame_range[1] - act.frame_range[0])
+            if st in ("run", "idle", "fire"):
+                strip.repeat = max(1.0, (strip.frame_end - strip.frame_start) / act_len)
+            strip.use_auto_blend = True
+        except Exception:
+            continue
 
 
-def build_articulated_operator_rig(ag_meta, root_dir):
-    """Loads `models/operators/<id>.glb` if available; otherwise builds a 16-joint articulated rig."""
+def build_articulated_operator_rig(ag_meta, models_dir, stage_col):
+    """Loads `models/operators/<id>.glb` if available; otherwise builds a 16-part articulated tactical rig."""
     aid = ag_meta["id"]
     existing = bpy.data.objects.get(f"AgentRoot_{aid}")
     if existing:
-        return {"root": existing, "is_glb": existing.get("is_glb", False)}
+        return {"id": aid, "root": existing, "is_glb": existing.get("is_glb", False)}
 
-    glb_path = os.path.join(root_dir, "models", "operators", f"{aid}.glb")
+    # Build combat VFX emitters attached to every operator (both GLB and procedural!)
+    mat_flash = make_mat(f"Mat_MuzzleFlash_{aid}", "#fb923c", roughness=0.1, emission=18.0)
+    mat_tracer = make_mat(f"Mat_Tracer_{aid}", "#fde047", roughness=0.1, emission=22.0)
+
+    glb_path = os.path.join(models_dir, "operators", f"{aid}.glb")
     if os.path.isfile(glb_path):
+        print(f"[DeltaSim Blender v3.0] Loading rigged operator GLB: {glb_path}")
+        before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=glb_path)
-        imp_root = bpy.context.active_object
-        imp_root.name = f"AgentRoot_{aid}"
-        imp_root["is_glb"] = True
-        return {"root": imp_root, "is_glb": True}
+        new_objs = list(set(bpy.data.objects) - before)
+        root = bpy.data.objects.new(f"AgentRoot_{aid}", None)
+        stage_col.objects.link(root)
+        root["is_glb"] = True
+        for o in new_objs:
+            link_exclusively(o, stage_col)
+            if o.parent is None:
+                o.parent = root
+        arm, amap = discover_glb_armature_and_actions(new_objs)
+        flash = add_cone(f"MuzzleFlash_{aid}", (0.12, 0.75, 1.32), 0.14, 0.01, 0.42, mat_flash, stage_col, rot=(-math.pi / 2, 0, 0), parent=root)
+        flash_ld = bpy.data.lights.new(f"MuzzleLightData_{aid}", type="POINT")
+        flash_ld.color = (1.0, 0.62, 0.2)
+        flash_ld.energy = 0.0
+        flash_l = bpy.data.objects.new(f"MuzzleLight_{aid}", flash_ld)
+        flash_l.parent = root
+        flash_l.location = (0.12, 0.85, 1.32)
+        stage_col.objects.link(flash_l)
+        tracer = add_cyl(f"TracerBolt_{aid}", (0, 0, -50), 0.035, 2.4, mat_tracer, stage_col, rot=(math.pi / 2, 0, 0))
+        return {
+            "id": aid, "root": root, "is_glb": True,
+            "armature": arm, "actions": amap,
+            "flash": flash, "flash_light": flash_l, "tracer": tracer,
+        }
 
-    col_accent = make_mat(f"Mat_Accent_{aid}", ag_meta.get("color", "#38bdf8"), emission=0.4)
-    col_dark = make_mat("Mat_TacDark", "#0f172a")
-    col_gun = make_mat("Mat_GunSteel", "#1e293b")
+    col_accent = make_mat(f"Mat_Accent_{aid}", ag_meta.get("color", "#38bdf8"), roughness=0.35, metallic=0.45, emission=0.8)
+    col_vest = make_mat(f"Mat_Vest_{aid}", "#1e293b", roughness=0.65, metallic=0.25)
+    col_dark = make_mat("Mat_TacSuit", "#0f172a", roughness=0.75, metallic=0.12)
+    col_gun = make_mat("Mat_WeaponAlloy", "#111827", roughness=0.32, metallic=0.78)
 
     root = bpy.data.objects.new(f"AgentRoot_{aid}", None)
-    bpy.context.scene.collection.objects.link(root)
+    stage_col.objects.link(root)
 
-    def part(pname, prim, loc, scl, mat, parent_obj):
-        if prim == "sphere":
-            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 0))
-        else:
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0))
-        o = bpy.context.active_object
-        o.name = f"{pname}_{aid}"
-        o.parent = parent_obj
-        o.location = loc
-        o.scale = scl
-        o.data.materials.append(mat)
-        return o
+    hips = add_box(f"Hips_{aid}", (0, 0, 0.88), (0.36, 0.24, 0.16), col_dark, stage_col, parent=root)
+    torso = add_box(f"Torso_{aid}", (0, 0, 0.34), (0.44, 0.27, 0.52), col_vest, stage_col, parent=hips)
+    add_box(f"PlateCarrier_{aid}", (0, 0.03, 0.02), (0.38, 0.29, 0.38), col_accent, stage_col, parent=torso)
+    pack = add_box(f"Backpack_{aid}", (0, -0.20, 0.04), (0.34, 0.18, 0.42), col_dark, stage_col, parent=torso)
 
-    torso = part("Torso", "cube", (0, 0, 1.08), (0.46, 0.28, 0.58), col_accent, root)
-    part("Backpack", "cube", (0, -0.22, 0.05), (0.36, 0.18, 0.44), col_dark, torso)
-    head = part("Head", "sphere", (0, 0, 0.46), (0.28, 0.28, 0.30), col_dark, torso)
-    part("Visor", "cube", (0, 0.13, 0.02), (0.22, 0.06, 0.09), col_accent, head)
+    # Operator-specific signature 3D silhouette gear
+    op_name = ag_meta.get("operator", "")
+    if "威龙" in op_name or "vyron" in aid:
+        add_cyl(f"JetpackL_{aid}", (-0.12, -0.28, 0.04), 0.065, 0.38, col_accent, stage_col, parent=torso)
+        add_cyl(f"JetpackR_{aid}", (0.12, -0.28, 0.04), 0.065, 0.38, col_accent, stage_col, parent=torso)
+    elif "乌鲁鲁" in op_name or "uluru" in aid:
+        add_cyl(f"LoiterTube_{aid}", (0.20, -0.24, 0.22), 0.075, 0.62, col_gun, stage_col, rot=(0.25, 0, 0), parent=torso)
 
-    r_arm = part("RightArm", "cube", (0.29, 0.14, 0.16), (0.13, 0.42, 0.13), col_dark, torso)
-    l_arm = part("LeftArm", "cube", (-0.24, 0.18, 0.14), (0.12, 0.40, 0.12), col_dark, torso)
-    gun = part("Weapon", "cube", (0.0, 0.34, 0.02), (0.08, 0.78, 0.14), col_gun, r_arm)
-    muzzle = bpy.data.objects.new(f"MuzzleSocket_{aid}", None)
-    bpy.context.scene.collection.objects.link(muzzle)
-    muzzle.parent = gun
-    muzzle.location = (0, 0.48, 0.08)
+    head = add_sphere(f"Helmet_{aid}", (0, 0, 0.42), 0.155, col_dark, stage_col, parent=torso)
+    add_box(f"Visor_{aid}", (0, 0.13, 0.01), (0.22, 0.06, 0.075), col_accent, stage_col, parent=head)
 
-    l_leg = part("LeftLeg", "cube", (-0.13, 0, 0.44), (0.16, 0.16, 0.78), col_dark, root)
-    r_leg = part("RightLeg", "cube", (0.13, 0, 0.44), (0.16, 0.16, 0.78), col_dark, root)
+    r_arm = add_box(f"RightArm_{aid}", (0.27, 0.14, 0.14), (0.12, 0.42, 0.12), col_dark, stage_col, parent=torso)
+    l_arm = add_box(f"LeftArm_{aid}", (-0.23, 0.18, 0.13), (0.11, 0.40, 0.11), col_dark, stage_col, parent=torso)
+    gun = add_box(f"Weapon_{aid}", (0.0, 0.36, 0.02), (0.07, 0.82, 0.14), col_gun, stage_col, parent=r_arm)
+    add_cyl(f"Optic_{aid}", (0.0, 0.05, 0.11), 0.028, 0.22, col_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=gun)
 
-    return {"root": root, "is_glb": False, "l_leg": l_leg, "r_leg": r_leg, "r_arm": r_arm, "torso": torso}
+    flash = add_cone(f"MuzzleFlash_{aid}", (0.0, 0.62, 0.02), 0.14, 0.01, 0.44, mat_flash, stage_col, rot=(-math.pi / 2, 0, 0), parent=gun)
+    flash_ld = bpy.data.lights.new(f"MuzzleLightData_{aid}", type="POINT")
+    flash_ld.color = (1.0, 0.62, 0.2)
+    flash_ld.energy = 0.0
+    flash_l = bpy.data.objects.new(f"MuzzleLight_{aid}", flash_ld)
+    flash_l.parent = gun
+    flash_l.location = (0.0, 0.70, 0.02)
+    stage_col.objects.link(flash_l)
+
+    l_leg = add_box(f"LeftLeg_{aid}", (-0.12, 0, -0.44), (0.14, 0.15, 0.78), col_dark, stage_col, parent=hips)
+    r_leg = add_box(f"RightLeg_{aid}", (0.12, 0, -0.44), (0.14, 0.15, 0.78), col_dark, stage_col, parent=hips)
+    tracer = add_cyl(f"TracerBolt_{aid}", (0, 0, -50), 0.035, 2.4, mat_tracer, stage_col, rot=(math.pi / 2, 0, 0))
+
+    return {
+        "id": aid, "root": root, "is_glb": False,
+        "hips": hips, "torso": torso, "l_leg": l_leg, "r_leg": r_leg,
+        "r_arm": r_arm, "l_arm": l_arm, "pack": pack,
+        "flash": flash, "flash_light": flash_l, "tracer": tracer,
+    }
 
 
-def build_edl_timeline(replay, edl, map_data, root_dir, out_dir, do_render=False):
+def build_boss_and_vfx_pool(stage_col, models_dir):
+    """Creates reusable Boss Desmoulins + 2 Shielded Tanks + Combat/Skill 3D VFX objects."""
+    pool = {}
+    mat_boss = make_mat("Mat_BossDesmoulins", "#dc2626", roughness=0.4, metallic=0.4, emission=1.2)
+    mat_laser = make_mat("Mat_SniperLaser", "#ef4444", roughness=0.1, emission=25.0)
+    mat_tank = make_mat("Mat_BattleTank", "#334155", roughness=0.45, metallic=0.75)
+    mat_shield = make_mat("Mat_TankImmuneShield", "#f59e0b", roughness=0.15, emission=3.0, alpha=0.28)
+
+    boss_glb = os.path.join(models_dir, "operators", "boss_desmoulins.glb")
+    if os.path.isfile(boss_glb):
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=boss_glb)
+        boss_root = bpy.data.objects.new("Boss_Desmoulins", None)
+        stage_col.objects.link(boss_root)
+        for o in set(bpy.data.objects) - before:
+            link_exclusively(o, stage_col)
+            if o.parent is None:
+                o.parent = boss_root
+    else:
+        boss_root = bpy.data.objects.new("Boss_Desmoulins", None)
+        stage_col.objects.link(boss_root)
+        add_box("Boss_Torso", (0, 0, 1.05), (0.44, 0.28, 0.85), mat_boss, stage_col, parent=boss_root)
+        add_sphere("Boss_BeretHead", (0, 0, 1.65), 0.16, mat_boss, stage_col, parent=boss_root)
+    pool["boss"] = boss_root
+    pool["boss_laser"] = add_cyl("Boss_M700_Laser", (0, 0, -50), 0.022, 1.0, mat_laser, stage_col)
+
+    pool["tanks"] = []
+    for ti in range(2):
+        tr = bpy.data.objects.new(f"Boss_Tank_{ti}", None)
+        stage_col.objects.link(tr)
+        add_box(f"TankHull_{ti}", (0, 0, 0.55), (2.1, 3.0, 0.9), mat_tank, stage_col, parent=tr)
+        add_box(f"TankTurret_{ti}", (0, 0, 1.25), (1.3, 1.5, 0.55), mat_tank, stage_col, parent=tr)
+        add_sphere(f"TankShield_{ti}", (0, 0, 0.9), 2.1, mat_shield, stage_col, parent=tr)
+        pool["tanks"].append(tr)
+
+    # Skill VFX Objects: Uluru Cement Wall, Blast Fireball + Light, Luna Volt Dome, Hackclaw Scan Ring + 2 Red Beams, Loitering Missile, 3 Volumetric Smoke Puffs
+    mat_cement = make_mat("Mat_UluruCement", "#94a3b8", roughness=0.92, metallic=0.05, noise_bump=0.35)
+    mat_blast = make_mat("Mat_BlastFireball", "#f97316", roughness=0.1, emission=28.0, alpha=0.85)
+    mat_volt = make_mat("Mat_LunaVoltDome", "#22d3ee", roughness=0.1, emission=14.0, alpha=0.32)
+    mat_scan = make_mat("Mat_HackclawScan", "#f59e0b", roughness=0.1, emission=16.0)
+    mat_smoke_vol = make_volume_smoke_mat("Mat_StingerSmokeVol", "#cbd5e1", density=0.55)
+
+    pool["cements"] = [add_box(f"VFX_UluruCement_{i}", (0, 0, -50), (3.4, 0.65, 1.75), mat_cement, stage_col) for i in range(2)]
+    pool["blast_ball"] = add_sphere("VFX_BlastFireball", (0, 0, -50), 1.0, mat_blast, stage_col)
+    blast_ld = bpy.data.lights.new("VFX_BlastLightData", type="POINT")
+    blast_ld.color = (1.0, 0.5, 0.12)
+    blast_ld.energy = 0.0
+    blast_l = bpy.data.objects.new("VFX_BlastLight", blast_ld)
+    stage_col.objects.link(blast_l)
+    pool["blast_light"] = blast_l
+
+    pool["volt_dome"] = add_sphere("VFX_LunaVoltDome", (0, 0, -50), 4.2, mat_volt, stage_col)
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.06, location=(0, 0, -50))
+    scan_ring = bpy.context.active_object
+    scan_ring.name = "VFX_HackclawScanRing"
+    scan_ring.data.materials.append(mat_scan)
+    link_exclusively(scan_ring, stage_col)
+    pool["scan_ring"] = scan_ring
+    pool["scan_beams"] = [add_cyl(f"VFX_ScanBeam_{i}", (0, 0, -50), 0.035, 1.0, mat_laser, stage_col) for i in range(2)]
+    pool["missile"] = add_cone("VFX_UluruMissile", (0, 0, -50), 0.22, 0.02, 1.1, mat_blast, stage_col)
+    pool["smokes"] = [add_sphere(f"VFX_StingerSmoke_{i}", (0, 0, -50), 3.6 + i * 0.7, mat_smoke_vol, stage_col) for i in range(3)]
+    return pool
+
+
+def attach_1p_viewmodel_rifle(cam_obj, stage_col, accent_hex="#38bdf8"):
+    """Attaches a detailed 3D first-person rifle, holo/scope tube & gloved hands in camera space."""
+    mat_gun = make_mat("Mat_1P_GunMetal", "#111827", roughness=0.28, metallic=0.82)
+    mat_glove = make_mat("Mat_1P_Glove", "#1e293b", roughness=0.68, metallic=0.15)
+    mat_ret = make_mat(f"Mat_1P_Reticle_{cam_obj.name}", accent_hex, roughness=0.1, emission=12.0)
+
+    vm_root = bpy.data.objects.new(f"VM1P_{cam_obj.name}", None)
+    stage_col.objects.link(vm_root)
+    vm_root.parent = cam_obj
+    # Positioned for crisp ADS / tactical sight picture along Blender camera's -Z view axis
+    vm_root.location = (0.045, -0.145, -0.36)
+
+    add_box(f"VM_Receiver_{cam_obj.name}", (0.0, 0.0, -0.05), (0.052, 0.072, 0.42), mat_gun, stage_col, parent=vm_root)
+    add_cyl(f"VM_Barrel_{cam_obj.name}", (0.0, 0.012, -0.38), 0.014, 0.36, mat_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=vm_root)
+    add_cyl(f"VM_ScopeTube_{cam_obj.name}", (0.0, 0.068, -0.02), 0.024, 0.20, mat_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=vm_root)
+    add_sphere(f"VM_ReticleDot_{cam_obj.name}", (0.0, 0.068, -0.11), 0.0032, mat_ret, stage_col, parent=vm_root)
+    add_box(f"VM_LeftHand_{cam_obj.name}", (-0.035, -0.025, -0.18), (0.065, 0.055, 0.14), mat_glove, stage_col, parent=vm_root)
+    add_box(f"VM_RightHand_{cam_obj.name}", (0.02, -0.055, 0.06), (0.06, 0.06, 0.11), mat_glove, stage_col, parent=vm_root)
+    return vm_root
+
+
+def orient_cylinder_between(obj, p1, p2):
+    v1 = mathutils.Vector(p1)
+    v2 = mathutils.Vector(p2)
+    diff = v2 - v1
+    dist = diff.length
+    if dist < 0.05:
+        obj.location = (0, 0, -60)
+        return
+    obj.location = (v1 + v2) * 0.5
+    obj.scale = (1.0, 1.0, dist)
+    obj.rotation_euler = diff.to_track_quat("Z", "Y").to_euler()
+
+
+def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
     scene = bpy.context.scene
-    fps = int(edl.get("fps", 60))
-    scene.render.fps = fps
-    ensure_map_and_platforms(map_data, root_dir)
+    fps = int(args.fps) if args.fps and args.fps > 0 else int(edl.get("fps", 60))
+    configure_render_and_gpu(scene, args.engine, args.samples, args.res, fps)
+
+    px_per_m = float(map_data.get("px_per_meter", 2.2))
+    stage_col, rocket_root = ensure_map_and_platforms(map_data, models_dir, base_map_img)
+    vfx_pool = build_boss_and_vfx_pool(stage_col, models_dir)
     scene.timeline_markers.clear()
 
-    rigs = {ag["id"]: build_articulated_operator_rig(ag, root_dir) for ag in replay["roster"]}
+    roster_map = {ag["id"]: ag for ag in replay["roster"]}
+    rigs = {ag["id"]: build_articulated_operator_rig(ag, models_dir, stage_col) for ag in replay["roster"]}
+    state_history = {ag["id"]: [] for ag in replay["roster"]}
     frames = replay["frames"]
 
     def sample_pair(sim_t):
@@ -167,94 +867,312 @@ def build_edl_timeline(replay, edl, map_data, root_dir, out_dir, do_render=False
                 return frames[i], frames[i + 1], max(0.0, min(1.0, (sim_t - frames[i]["t"]) / dt))
         return frames[-1], frames[-1], 0.0
 
+    filter_shots = set(s.strip() for s in args.shot.split(",") if s.strip()) if args.shot else None
     cursor_frame = 1
     shot_ranges = []
+    lms = map_data.get("landmarks", {})
+    rocket_xy = map_xy_to_blender(
+        lms.get("extract_rocket", {}).get("x", 515.0),
+        lms.get("extract_rocket", {}).get("y", 1345.0),
+        3.0,
+        px_per_m,
+    )
 
     for shot in edl["shots"]:
         sid = shot["id"]
-        t0, t1 = shot["sim_time"]
-        dur_frames = max(1, int(round((t1 - t0) * fps)))
+        if filter_shots and sid not in filter_shots:
+            continue
+
+        t0, t1 = float(shot["sim_time"][0]), float(shot["sim_time"][1])
+        base_scale = max(0.15, float(shot.get("time_scale", 1.0)))
+        slow_win = shot.get("slowmo_window")
+
+        # Build frame-by-frame simulation clock curve supporting smooth `0.5x` kill slow-motion windows!
+        sim_times = []
+        cur_t = t0
+        base_dt = 1.0 / fps
+        while cur_t < t1 and len(sim_times) < fps * 45:
+            sim_times.append(cur_t)
+            if slow_win and slow_win[0] <= cur_t <= slow_win[1]:
+                cur_t += base_dt * min(base_scale, 0.45)
+            else:
+                cur_t += base_dt * min(1.0, base_scale * 1.25 if slow_win else base_scale)
+        if not sim_times:
+            sim_times = [t0]
+
         start_f = cursor_frame
-        end_f = cursor_frame + dur_frames - 1
+        end_f = cursor_frame + len(sim_times) - 1
 
         cam_data = bpy.data.cameras.new(f"CamData_{sid}")
         cam_data.lens_unit = "FOV"
         mode = shot.get("mode", "3p_follow")
-        cam_data.angle = math.radians(42.0 if mode == "1p" else float(shot.get("fov", 58)))
+        cam_data.angle = math.radians(38.0 if mode == "1p" else float(shot.get("fov", 56)))
+        cam_data.clip_start = 0.04
+        cam_data.clip_end = 1600.0
         cam_obj = bpy.data.objects.new(f"Cam_{sid}", cam_data)
-        scene.collection.objects.link(cam_obj)
+        stage_col.objects.link(cam_obj)
+
+        # Depth of Field Focus Target for cinematic 3P shots
+        dof_focus = bpy.data.objects.new(f"DoF_Focus_{sid}", None)
+        stage_col.objects.link(dof_focus)
+        if mode == "3p_follow":
+            cam_data.dof.use_dof = True
+            cam_data.dof.focus_object = dof_focus
+            cam_data.dof.aperture_fstop = 2.8
+
+        target_id = shot.get("target")
+        target_color = roster_map.get(target_id, {}).get("color", "#38bdf8")
+        vm_1p = attach_1p_viewmodel_rifle(cam_obj, stage_col, target_color) if mode == "1p" else None
 
         marker = scene.timeline_markers.new(name=sid, frame=start_f)
         marker.camera = cam_obj
-        target_id = shot.get("target")
 
-        step_f = max(1, fps // 15)
-        for f in range(start_f, end_f + 1, step_f):
-            sim_t = t0 + (f - start_f) / fps
+        step_f = max(1, fps // 20)
+        indices = list(range(0, len(sim_times), step_f))
+        if indices[-1] != len(sim_times) - 1:
+            indices.append(len(sim_times) - 1)
+
+        for idx_i in indices:
+            f = start_f + idx_i
+            sim_t = sim_times[idx_i]
             f0, f1, alpha = sample_pair(sim_t)
             if not f0:
                 continue
+
             m1 = {a["id"]: a for a in f1["agents"]}
-            target_pos = (0.0, 0.0, 1.65)
+            agent_world = {}
+            target_pos = (0.0, 0.0, 1.62)
             target_yaw = 0.0
+            target_firing = False
 
             for a0 in f0["agents"]:
-                rig = rigs.get(a0["id"])
+                aid = a0["id"]
+                rig = rigs.get(aid)
                 if not rig:
                     continue
-                a1 = m1.get(a0["id"], a0)
+                a1 = m1.get(aid, a0)
+                alive = a0.get("alive", True) and not a0.get("extracted", False)
                 px = a0["x"] + (a1["x"] - a0["x"]) * alpha
                 py = a0["y"] + (a1["y"] - a0["y"]) * alpha
-                pz = a0.get("z", 0.0)
-                wx, wy, wz = map_xy_to_blender(px, py, pz)
+                pz = float(a0.get("z", 0.0)) + (float(a1.get("z", 0.0)) - float(a0.get("z", 0.0))) * alpha
+                wx, wy, wz = map_xy_to_blender(px, py, pz if alive else -45.0, px_per_m)
+                agent_world[aid] = (wx, wy, wz)
+
                 root = rig["root"]
-                root.location = (wx, wy, wz)
-                yaw_bl = -a0["yaw"] - math.pi / 2.0
+                # Hide observed operator's 3P head/body during their own 1P camera shot so it doesn't clip lens
+                if mode == "1p" and aid == target_id:
+                    root.location = (wx, wy, -45.0)
+                else:
+                    root.location = (wx, wy, wz)
+                yaw_bl = -float(a0["yaw"]) - math.pi / 2.0
                 root.rotation_euler = (0.0, 0.0, yaw_bl)
                 root.keyframe_insert(data_path="location", frame=f)
                 root.keyframe_insert(data_path="rotation_euler", frame=f)
 
-                # Bipedal leg swing & weapon recoil kick on procedural rig
+                moving = math.hypot(a1["x"] - a0["x"], a1["y"] - a0["y"]) > 0.35
+                firing = bool(a0.get("firing")) and alive
+                healing = bool(a0.get("healing")) and alive
+                st_name = "death" if not a0.get("alive", True) else ("fire" if firing else ("heal" if healing else ("run" if moving else "idle")))
+                state_history[aid].append((f, st_name))
+
                 if not rig["is_glb"]:
-                    moving = math.hypot(a1["x"] - a0["x"], a1["y"] - a0["y"]) > 0.4
-                    swing = math.sin(sim_t * 9.0) * 0.48 if moving else 0.0
-                    rig["l_leg"].rotation_euler = (swing, 0, 0)
-                    rig["r_leg"].rotation_euler = (-swing, 0, 0)
+                    swing = math.sin(sim_t * 9.5) * 0.52 if (moving and alive) else 0.0
+                    rig["l_leg"].rotation_euler = (swing, 0.0, 0.0)
+                    rig["r_leg"].rotation_euler = (-swing, 0.0, 0.0)
                     rig["l_leg"].keyframe_insert(data_path="rotation_euler", frame=f)
                     rig["r_leg"].keyframe_insert(data_path="rotation_euler", frame=f)
-                    recoil = 0.14 * abs(math.sin(sim_t * 28.0)) if a0.get("firing") else 0.0
-                    rig["r_arm"].rotation_euler = (recoil, 0, 0)
+                    recoil = 0.16 * abs(math.sin(sim_t * 32.0)) if firing else 0.0
+                    rig["r_arm"].rotation_euler = (recoil, 0.0, 0.0)
                     rig["r_arm"].keyframe_insert(data_path="rotation_euler", frame=f)
 
-                if a0["id"] == target_id:
-                    rad_dir = -a0["yaw"]
-                    target_pos = (wx, wy, wz + 1.62)
-                    target_yaw = rad_dir
+                # Muzzle Flash + Dynamic Light + Emissive Bullet Tracer keyframes
+                fl_on = firing and (int(sim_t * 24) % 2 == 0)
+                rig["flash"].scale = (1.0, 1.0, 1.0) if fl_on else (0.001, 0.001, 0.001)
+                rig["flash"].keyframe_insert(data_path="scale", frame=f)
+                rig["flash_light"].data.energy = 160.0 if fl_on else 0.0
+                rig["flash_light"].data.keyframe_insert(data_path="energy", frame=f)
+
+                if firing:
+                    rad_dir = -float(a0["yaw"])
+                    t_start = (wx + math.cos(rad_dir) * 1.2, wy + math.sin(rad_dir) * 1.2, wz + 1.35)
+                    travel = ((sim_t * 38.0) % 18.0) + 1.5
+                    rig["tracer"].location = (
+                        t_start[0] + math.cos(rad_dir) * travel,
+                        t_start[1] + math.sin(rad_dir) * travel,
+                        t_start[2],
+                    )
+                    rig["tracer"].rotation_euler = (math.pi / 2.0, 0.0, rad_dir - math.pi / 2.0)
+                else:
+                    rig["tracer"].location = (0.0, 0.0, -55.0)
+                rig["tracer"].keyframe_insert(data_path="location", frame=f)
+                rig["tracer"].keyframe_insert(data_path="rotation_euler", frame=f)
+
+                if aid == target_id:
+                    target_pos = (wx, wy, (pz if alive else 0.0) + 1.58)
+                    target_yaw = -float(a0["yaw"])
+                    target_firing = firing
+
+            # Boss Desmoulins + Shielded Battle Tanks + M700 Red Sniper Laser
+            boss_st = f0.get("boss") or {}
+            if boss_st.get("alive"):
+                bx, by, bz = map_xy_to_blender(boss_st.get("x", 686), boss_st.get("y", 875), 0.0, px_per_m)
+                vfx_pool["boss"].location = (bx, by, bz)
+                orient_cylinder_between(vfx_pool["boss_laser"], (bx, by, 1.45), (target_pos[0], target_pos[1], target_pos[2] - 0.2))
+            else:
+                vfx_pool["boss"].location = (0, 0, -55)
+                vfx_pool["boss_laser"].location = (0, 0, -55)
+            vfx_pool["boss"].keyframe_insert(data_path="location", frame=f)
+            vfx_pool["boss_laser"].keyframe_insert(data_path="location", frame=f)
+            vfx_pool["boss_laser"].keyframe_insert(data_path="rotation_euler", frame=f)
+            vfx_pool["boss_laser"].keyframe_insert(data_path="scale", frame=f)
+
+            tanks_st = boss_st.get("tanks") or []
+            for ti, t_obj in enumerate(vfx_pool["tanks"]):
+                if ti < len(tanks_st) and tanks_st[ti].get("alive", True):
+                    tx, ty, _ = map_xy_to_blender(tanks_st[ti]["x"], tanks_st[ti]["y"], 0.0, px_per_m)
+                    t_obj.location = (tx, ty, 0.0)
+                else:
+                    t_obj.location = (0, 0, -55)
+                t_obj.keyframe_insert(data_path="location", frame=f)
+
+            # Materialized 3D Operator Skill VFX (`cements` & `skills`)
+            cements = f0.get("cements") or []
+            for ci, c_obj in enumerate(vfx_pool["cements"]):
+                if ci < len(cements):
+                    cx, cy, cz = map_xy_to_blender(cements[ci]["x"], cements[ci]["y"], cements[ci].get("z", 0.0), px_per_m)
+                    c_obj.location = (cx, cy, cz + 0.88)
+                else:
+                    c_obj.location = (0, 0, -55)
+                c_obj.keyframe_insert(data_path="location", frame=f)
+
+            # Reset transient VFX off-stage before populating active skills for this frame
+            vfx_pool["blast_ball"].location = (0, 0, -55)
+            vfx_pool["blast_light"].data.energy = 0.0
+            vfx_pool["volt_dome"].location = (0, 0, -55)
+            vfx_pool["scan_ring"].location = (0, 0, -55)
+            vfx_pool["missile"].location = (0, 0, -55)
+            for sb in vfx_pool["scan_beams"]:
+                sb.location = (0, 0, -55)
+            for sm in vfx_pool["smokes"]:
+                sm.location = (0, 0, -55)
+
+            for sk in (f0.get("skills") or []):
+                k = sk.get("k", "")
+                if k in ("vyron_bomb", "dwolf_cannon") and sk.get("x2") is not None:
+                    ex, ey, ez = map_xy_to_blender(sk["x2"], sk["y2"], sk.get("z", 0.0), px_per_m)
+                    pulse = 1.4 + 2.2 * abs(math.sin(sim_t * 4.5))
+                    vfx_pool["blast_ball"].location = (ex, ey, ez + 1.2)
+                    vfx_pool["blast_ball"].scale = (pulse, pulse, pulse)
+                    vfx_pool["blast_light"].location = (ex, ey, ez + 2.0)
+                    vfx_pool["blast_light"].data.energy = 2400.0
+                elif k == "luna_volt" and sk.get("x2") is not None:
+                    vx, vy, vz = map_xy_to_blender(sk["x2"], sk["y2"], sk.get("z", 0.0), px_per_m)
+                    vfx_pool["volt_dome"].location = (vx, vy, vz + 1.5)
+                elif k in ("hackclaw_scan", "luna_recon") and sk.get("x") is not None:
+                    sx, sy, sz = map_xy_to_blender(sk["x"], sk["y"], sk.get("z", 0.0), px_per_m)
+                    rad_s = 3.0 + ((sim_t * 9.0) % 18.0)
+                    vfx_pool["scan_ring"].location = (sx, sy, sz + 1.1)
+                    vfx_pool["scan_ring"].scale = (rad_s, rad_s, 1.0)
+                    for bi, tgt in enumerate((sk.get("targets") or [])[:2]):
+                        tx, ty, tz = map_xy_to_blender(tgt[0], tgt[1], tgt[2] if len(tgt) > 2 else 0.0, px_per_m)
+                        orient_cylinder_between(vfx_pool["scan_beams"][bi], (sx, sy, sz + 1.3), (tx, ty, tz + 1.2))
+                elif k == "uluru_missile" and sk.get("x1") is not None and sk.get("x2") is not None:
+                    frac = (sim_t * 0.7) % 1.0
+                    mx_p = sk["x1"] + (sk["x2"] - sk["x1"]) * frac
+                    my_p = sk["y1"] + (sk["y2"] - sk["y1"]) * frac
+                    arc_z = math.sin(frac * math.pi) * 8.5 + 1.8
+                    mx, my, mz = map_xy_to_blender(mx_p, my_p, arc_z, px_per_m)
+                    vfx_pool["missile"].location = (mx, my, mz)
+                elif k == "stinger_heal" and sk.get("x") is not None:
+                    smx, smy, smz = map_xy_to_blender(sk["x"], sk["y"], sk.get("z", 0.0), px_per_m)
+                    for si, sm in enumerate(vfx_pool["smokes"]):
+                        sm.location = (smx + (si - 1) * 3.8, smy + (si % 2) * 2.5, smz + 1.8)
+
+            # Stinger smoke corridor during sole No-Backpack extraction window (580s - 590s)
+            if 579.0 <= sim_t <= 590.0 and "doubao_stinger" in agent_world:
+                smx, smy, smz = agent_world["doubao_stinger"]
+                for si, sm in enumerate(vfx_pool["smokes"]):
+                    sm.location = (smx + (si - 1) * 4.2, smy + (si - 1) * 2.6, max(0.0, smz) + 1.9)
+
+            for v_obj in [vfx_pool["blast_ball"], vfx_pool["volt_dome"], vfx_pool["scan_ring"], vfx_pool["missile"]] + vfx_pool["smokes"]:
+                v_obj.keyframe_insert(data_path="location", frame=f)
+                v_obj.keyframe_insert(data_path="scale", frame=f)
+            for sb in vfx_pool["scan_beams"]:
+                sb.keyframe_insert(data_path="location", frame=f)
+                sb.keyframe_insert(data_path="rotation_euler", frame=f)
+                sb.keyframe_insert(data_path="scale", frame=f)
+            vfx_pool["blast_light"].keyframe_insert(data_path="location", frame=f)
+            vfx_pool["blast_light"].data.keyframe_insert(data_path="energy", frame=f)
+
+            # Ascension Rocket Ignition & Liftoff Animation (`sim_t >= 1312.0s`)
+            rocket_lift_z = 3.0
+            if rocket_root:
+                plume_obj = bpy.data.objects.get("Rocket_ExhaustPlume")
+                plume_l = bpy.data.objects.get("Rocket_IgnitionLight")
+                if sim_t >= 1314.0:
+                    dt_lift = sim_t - 1314.0
+                    rocket_lift_z = 3.0 + 1.35 * (dt_lift ** 2.05)
+                    if plume_obj:
+                        plume_obj.scale = (1.0, 1.0, 1.1 + 0.25 * math.sin(sim_t * 25.0))
+                    if plume_l:
+                        plume_l.data.energy = 18000.0
+                else:
+                    if plume_obj:
+                        plume_obj.scale = (0.001, 0.001, 0.001)
+                    if plume_l:
+                        plume_l.data.energy = 0.0
+                rocket_root.location = (rocket_xy[0], rocket_xy[1], rocket_lift_z)
+                rocket_root.keyframe_insert(data_path="location", frame=f)
+                if plume_obj:
+                    plume_obj.keyframe_insert(data_path="scale", frame=f)
+                if plume_l:
+                    plume_l.data.keyframe_insert(data_path="energy", frame=f)
+
+            # Camera Placement & Pro Broadcast Framing
+            dof_focus.location = (target_pos[0], target_pos[1], target_pos[2] - 0.15)
+            dof_focus.keyframe_insert(data_path="location", frame=f)
 
             if mode == "1p":
-                # True 1P Shoulder/Optic ADS Camera positioned right behind the 3D weapon optic!
-                bob = math.sin(sim_t * 10.0) * 0.025
+                breath = math.sin(sim_t * 2.6) * 0.008 + math.sin(sim_t * 9.5) * 0.016
+                kick = (0.045 * abs(math.sin(sim_t * 36.0))) if target_firing else 0.0
                 cam_obj.location = (
-                    target_pos[0] + math.cos(target_yaw) * 0.18 + math.sin(target_yaw) * 0.14,
-                    target_pos[1] + math.sin(target_yaw) * 0.18 - math.cos(target_yaw) * 0.14,
-                    target_pos[2] - 0.08 + bob,
+                    target_pos[0] + math.cos(target_yaw) * (0.22 - kick),
+                    target_pos[1] + math.sin(target_yaw) * (0.22 - kick),
+                    target_pos[2] + breath,
                 )
                 look_at = mathutils.Vector((
-                    target_pos[0] + math.cos(target_yaw) * 22.0,
-                    target_pos[1] + math.sin(target_yaw) * 22.0,
-                    target_pos[2] - 0.12,
+                    target_pos[0] + math.cos(target_yaw) * 26.0,
+                    target_pos[1] + math.sin(target_yaw) * 26.0,
+                    target_pos[2] - 0.08 + kick * 0.8,
                 ))
+                if vm_1p:
+                    vm_1p.location = (0.045 * (0.2 if target_firing else 1.0), -0.138, -0.35 + kick * 0.55)
+                    vm_1p.rotation_euler = (kick * 0.6, math.sin(sim_t * 3.1) * 0.012, 0.0)
+                    vm_1p.keyframe_insert(data_path="location", frame=f)
+                    vm_1p.keyframe_insert(data_path="rotation_euler", frame=f)
+            elif mode == "rocket_cinematic":
+                cam_obj.location = (rocket_xy[0] + 34.0, rocket_xy[1] - 32.0, 5.2)
+                look_at = mathutils.Vector((rocket_xy[0], rocket_xy[1], rocket_lift_z + 15.0))
             elif mode == "free_spline":
-                angle = (f - start_f) * 0.008
-                cam_obj.location = (target_pos[0] + math.cos(angle) * 28.0, target_pos[1] + math.sin(angle) * 28.0, target_pos[2] + 20.0)
-                look_at = mathutils.Vector(target_pos)
-            else:
+                angle = (f - start_f) * 0.0075 + 0.6
                 cam_obj.location = (
-                    target_pos[0] - math.cos(target_yaw) * 5.2 + math.sin(target_yaw) * 1.3,
-                    target_pos[1] - math.sin(target_yaw) * 5.2 - math.cos(target_yaw) * 1.3,
-                    target_pos[2] + 1.85,
+                    target_pos[0] + math.cos(angle) * 32.0,
+                    target_pos[1] + math.sin(angle) * 32.0,
+                    target_pos[2] + 21.0,
                 )
-                look_at = mathutils.Vector((target_pos[0] + math.cos(target_yaw) * 12.0, target_pos[1] + math.sin(target_yaw) * 12.0, target_pos[2] - 0.2))
+                look_at = mathutils.Vector((target_pos[0], target_pos[1], target_pos[2] - 0.3))
+            else:
+                # Close Over-the-Shoulder Tactical 3P Follow
+                cam_obj.location = (
+                    target_pos[0] - math.cos(target_yaw) * 4.2 + math.sin(target_yaw) * 1.05,
+                    target_pos[1] - math.sin(target_yaw) * 4.2 - math.cos(target_yaw) * 1.05,
+                    target_pos[2] + 0.88,
+                )
+                look_at = mathutils.Vector((
+                    target_pos[0] + math.cos(target_yaw) * 9.5,
+                    target_pos[1] + math.sin(target_yaw) * 9.5,
+                    target_pos[2] - 0.18,
+                ))
 
             direction = look_at - mathutils.Vector(cam_obj.location)
             cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
@@ -264,41 +1182,87 @@ def build_edl_timeline(replay, edl, map_data, root_dir, out_dir, do_render=False
         shot_ranges.append((sid, start_f, end_f, shot.get("zone", "core_five_rooms"), cam_obj))
         cursor_frame = end_f + 1
 
+    # Bind GLB Skeletal NLA State Machines across the assembled timeline
+    for aid, rig in rigs.items():
+        if rig.get("is_glb"):
+            bind_glb_nla_state_machine(rig, state_history.get(aid, []))
+
     scene.frame_start = 1
     scene.frame_end = max(1, cursor_frame - 1)
+    if shot_ranges:
+        scene.camera = shot_ranges[0][4]
 
-    if do_render:
-        os.makedirs(out_dir, exist_ok=True)
+    if args.save_blend:
+        save_abs = os.path.abspath(args.save_blend)
+        os.makedirs(os.path.dirname(save_abs), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=save_abs)
+        print(f"[DeltaSim Blender v3.0] Saved complete .blend project to: {save_abs}")
+
+    if args.render:
+        os.makedirs(args.out_dir, exist_ok=True)
+        if args.format.upper() == "FFMPEG":
+            scene.render.image_settings.file_format = "FFMPEG"
+            scene.render.ffmpeg.format = "MPEG4"
+            scene.render.ffmpeg.codec = "H264"
+            scene.render.ffmpeg.constant_rate_factor = "HIGH"
+        else:
+            scene.render.image_settings.file_format = "PNG"
+
         for sid, sf, ef, zone, cam_obj in shot_ranges:
             cull_names = set(ZONE_CULL_MAP.get(zone, []))
-            for col in bpy.data.collections:
-                col.hide_render = col.name in cull_names
+            for col_c in bpy.data.collections:
+                col_c.hide_render = col_c.name in cull_names
             scene.camera = cam_obj
             scene.frame_start = sf
             scene.frame_end = ef
-            scene.render.filepath = os.path.join(out_dir, f"{sid}_####")
+            if args.format.upper() == "FFMPEG":
+                scene.render.filepath = os.path.join(args.out_dir, f"{sid}.mp4")
+            else:
+                scene.render.filepath = os.path.join(args.out_dir, f"{sid}_####")
+            print(f"[DeltaSim Blender v3.0] Rendering Shot {sid} (frames {sf}..{ef}) -> {scene.render.filepath}")
             bpy.ops.render.render(animation=True)
 
 
-def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--replay", required=True)
-    ap.add_argument("--edl", required=True)
-    ap.add_argument("--map-data", required=True)
-    ap.add_argument("--out-dir", default="renders")
-    ap.add_argument("--render", action="store_true")
-    args = ap.parse_args(argv)
+def parse_cli_args(argv):
+    ap = argparse.ArgumentParser(description="DeltaSim v3.0 Blender 4.x/5.x EDL Importer & Pro Render Pipeline")
+    ap.add_argument("--replay", required=True, help="Path to replay.json")
+    ap.add_argument("--edl", required=True, help="Path to director_edl.json / gemini_7p_pro_edl.json")
+    ap.add_argument("--map-data", required=True, help="Path to space_city_map_data.json")
+    ap.add_argument("--models-dir", default="", help="Directory holding map/space_city.glb & operators/<id>.glb (default: <repo>/models)")
+    ap.add_argument("--base-map", default="", help="Aerial ground texture image (default: <repo>/data/space_city_base.jpg)")
+    ap.add_argument("--save-blend", default="", help="Save assembled .blend file before rendering (e.g. renders/space_city_v3.blend)")
+    ap.add_argument("--engine", default="CYCLES", help="Render engine: CYCLES | BLENDER_EEVEE_NEXT | EEVEE")
+    ap.add_argument("--samples", type=int, default=64, help="Render samples per frame (default: 64)")
+    ap.add_argument("--res", default="1920x1080", help="Output resolution WxH (default: 1920x1080)")
+    ap.add_argument("--fps", type=int, default=0, help="Override FPS (0 = use EDL fps, typically 60)")
+    ap.add_argument("--shot", default="", help="Render only specific shot ID(s), comma-separated (great for 10s lighting test!)")
+    ap.add_argument("--format", default="PNG", choices=["PNG", "FFMPEG", "png", "ffmpeg"], help="Output PNG frame sequence or FFMPEG mp4 per shot")
+    ap.add_argument("--out-dir", default="renders", help="Output directory for rendered frames/clips")
+    ap.add_argument("--render", action="store_true", help="Execute offline batch render across EDL shots")
+    return ap.parse_args(argv)
 
-    if bpy is None:
-        print("Run inside Blender: blender -b scene.blend -P tools/blender_import_edl.py -- ...")
-        return
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    args = parse_cli_args(argv)
 
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    models_dir = os.path.abspath(args.models_dir) if args.models_dir else os.path.join(root_dir, "models")
+    base_map_img = os.path.abspath(args.base_map) if args.base_map else os.path.join(root_dir, "data", "space_city_base.jpg")
+
+    if bpy is None:
+        print(
+            "[DeltaSim Blender v3.0] CLI validated outside Blender.\n"
+            "Run inside Blender 4.x / 5.x:\n"
+            f"  blender -b -P tools/blender_import_edl.py -- --replay {args.replay} --edl {args.edl} "
+            f"--map-data {args.map_data} --models-dir {models_dir} --save-blend renders/space_city_pro.blend --render"
+        )
+        return
+
     replay = json.load(open(args.replay, encoding="utf-8"))
     edl = json.load(open(args.edl, encoding="utf-8"))
     map_data = json.load(open(args.map_data, encoding="utf-8"))
-    build_edl_timeline(replay, edl, map_data, root_dir, args.out_dir, do_render=args.render)
+    build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args)
 
 
 if __name__ == "__main__":

@@ -73,6 +73,7 @@
         <button data-view="pip" class="view-btn px-2 py-0.5 rounded bg-sky-600/80 text-white font-semibold">双视窗 PiP</button>
         <button data-view="2d" class="view-btn px-2 py-0.5 rounded text-slate-300 hover:text-white">2D 沙盘</button>
         <button data-view="3d" class="view-btn px-2 py-0.5 rounded text-slate-300 hover:text-white">3D 全息 OB</button>
+        <button data-view="broadcast" class="view-btn px-2 py-0.5 rounded text-amber-300 hover:text-white font-semibold" title="一键进入烽火杯职业赛全屏纯净OB转播画面">📺 纯净赛事OB</button>
       </div>
       <button id="btnAutoOb" class="px-2.5 py-1 rounded text-xs font-semibold bg-sky-600/30 text-sky-300 border border-sky-400/50 transition">🎥 自动导播: 开</button>
       <button id="btnAudio" class="px-2.5 py-1 rounded text-xs font-medium bg-slate-800 text-slate-300 border border-slate-600 transition">🔇 开启音效/TTS</button>
@@ -122,7 +123,7 @@
 
       <!-- 3D Three.js Hologram / Tactical Graybox OB Container (PiP or Full) -->
       <div id="view3dWrap" class="absolute bottom-11 right-2.5 w-64 sm:w-80 h-44 sm:h-52 rounded-lg overflow-hidden border-2 border-sky-400/60 bg-slate-950 shadow-2xl z-20 flex flex-col">
-        <div class="bg-slate-950/90 px-2 py-1 flex items-center justify-between text-[11px] border-b border-slate-800">
+        <div id="obChromeBar" class="bg-slate-950/90 px-2 py-1 flex items-center justify-between text-[11px] border-b border-slate-800">
           <span id="obCamTitle" class="font-semibold text-sky-300 truncate min-w-0 mr-1.5">OB 3D · 威龙 (3P越肩)</span>
           <div class="inline-flex items-center gap-1 shrink-0">
             <button data-cam="3p_follow" class="cam-mode-btn whitespace-nowrap px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px]">3P</button>
@@ -148,6 +149,77 @@
               </div>
             </div>
             <div id="fpSkillBanner" class="text-[10px] font-mono text-sky-300 bg-slate-950/70 px-2 py-0.5 rounded self-start">姿态: 1F地面</div>
+          </div>
+
+          <!-- Stinger Transition Flash Overlay -->
+          <div id="proStingerFlash" class="hidden absolute inset-0 pointer-events-none z-30 bg-gradient-to-r from-sky-400/45 via-white/80 to-amber-400/45 transition-opacity duration-150 opacity-0"></div>
+
+          <!-- Pro Esports Pure Broadcast HUD Overlay (烽火杯 / 官方赛事纯净 OB 包装) -->
+          <div id="proBroadcastHud" class="hidden absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-4 sm:p-6">
+            <!-- Top Row: Tournament Scorebug + Top-Right Kill Feed & Controls -->
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex flex-wrap items-center gap-2 bg-slate-950/85 backdrop-blur-md border border-sky-500/40 rounded-lg px-3.5 py-2 shadow-2xl pointer-events-auto">
+                <div class="flex items-center gap-2 pr-2.5 border-r border-slate-700">
+                  <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+                  <span class="text-xs sm:text-sm font-black tracking-wider text-white">DELTA SIM <span class="text-amber-400">// 烽火杯 PRO OB</span></span>
+                </div>
+                <div id="proHudClock" class="text-xs sm:text-sm font-mono font-bold text-emerald-400 px-2 border-r border-slate-700">00:00</div>
+                <div id="proHudAlive" class="text-xs font-mono text-sky-300 px-2 border-r border-slate-700">在场 7/7</div>
+                <div id="proHudPool" class="text-xs font-mono text-amber-300 px-2 border-r border-slate-700">总产值 0</div>
+                <span id="proHudPhase" class="px-2 py-0.5 rounded text-[11px] font-bold bg-purple-600/40 text-purple-200 border border-purple-400/50">绝密空降</span>
+                <span id="proHudSlowmo" class="hidden px-2 py-0.5 rounded text-[11px] font-black bg-rose-600/80 text-white border border-rose-300 animate-pulse">⚡ 0.5× 击杀慢放</span>
+              </div>
+
+              <div class="flex flex-col items-end gap-2 max-w-sm">
+                <div class="flex items-center gap-1.5 pointer-events-auto">
+                  <button id="btnProToggle6Act" class="px-2.5 py-1 rounded text-xs font-bold bg-amber-500/85 hover:bg-amber-400 text-slate-950 shadow-lg transition">🎬 六幕精剪连播</button>
+                  <button id="btnProCamCycle" class="px-2.5 py-1 rounded text-xs font-semibold bg-slate-900/85 hover:bg-slate-800 text-sky-300 border border-sky-500/40 transition">🎥 切视角 (3P/1P)</button>
+                  <button id="btnExitBroadcast" class="px-2.5 py-1 rounded text-xs font-semibold bg-slate-900/85 hover:bg-rose-900/80 text-slate-200 border border-slate-600 transition">✕ 退出纯净OB</button>
+                </div>
+                <div id="proKillFeed" class="flex flex-col items-end gap-1.5 w-full"></div>
+              </div>
+            </div>
+
+            <!-- Middle Event Stinger Banner (Boss Slain / Fake Ascension / Rocket Ignition) -->
+            <div class="flex justify-center my-auto">
+              <div id="proCenterStinger" class="hidden px-6 py-2.5 rounded-lg bg-gradient-to-r from-slate-950/90 via-red-950/95 to-slate-950/90 border-y-2 border-amber-400 text-amber-200 text-sm sm:text-base font-black tracking-widest uppercase shadow-2xl"></div>
+            </div>
+
+            <!-- Bottom Row: Observed Player Esports Card + Commentary Subtitle Bar -->
+            <div class="flex flex-col gap-2.5">
+              <div id="proSubtitleWrap" class="self-center max-w-3xl px-5 py-2 rounded-lg bg-slate-950/80 backdrop-blur border border-slate-700/80 text-center shadow-xl">
+                <div id="proActLabel" class="text-[11px] font-bold tracking-widest text-amber-400 uppercase">第一幕 · 绝密入场</div>
+                <div id="proSubtitleText" class="text-xs sm:text-base font-bold text-white mt-0.5">绝密航天基地 · 7位独立Gemini零共享视野单三入场</div>
+              </div>
+
+              <div class="flex flex-wrap items-stretch justify-between gap-3 bg-slate-950/88 backdrop-blur-md border border-slate-700/90 rounded-xl p-3 shadow-2xl">
+                <div class="flex items-center gap-3 min-w-[240px]">
+                  <div id="proPlayerColorBar" class="w-2 self-stretch rounded-full bg-sky-400"></div>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span id="proPlayerName" class="text-sm sm:text-base font-black text-white">Gemini-Alpha · 威龙</span>
+                      <span id="proPlayerCamTag" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-500/25 text-sky-300 border border-sky-400/40">3P FOLLOW</span>
+                      <span id="proPlayerKills" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/25 text-rose-300 border border-rose-400/40">0 KILLS</span>
+                    </div>
+                    <div id="proPlayerGear" class="text-xs font-mono text-slate-300 mt-0.5">K416 (M995) · 5级重甲 · 高程 +0.0m</div>
+                    <div class="w-56 sm:w-64 h-2 bg-slate-800 rounded-full overflow-hidden mt-1.5 border border-slate-700">
+                      <div id="proPlayerHpBar" class="h-full bg-emerald-400 transition-all duration-150" style="width:100%"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-4">
+                  <div class="text-right">
+                    <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">实时总净收益 (哈夫币)</div>
+                    <div id="proPlayerNetVal" class="text-base sm:text-lg font-mono font-black text-amber-300">0</div>
+                  </div>
+                  <div class="border-l border-slate-800 pl-3">
+                    <div class="text-[10px] font-semibold text-amber-300 mb-1">🔒 3×3 安全箱保底大红</div>
+                    <div id="proPlayerSafeItems" class="flex flex-wrap gap-1 max-w-xs"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -218,10 +290,12 @@
           <option value="3p_follow">选中镜头: 3P 越肩跟拍</option>
           <option value="1p">选中镜头: 1P 高倍镜主视角</option>
           <option value="free_spline">选中镜头: 大桥无人机环绕</option>
+          <option value="rocket_cinematic">选中镜头: 火箭点火仰拍</option>
         </select>
         <button id="btnDeleteCut" class="px-2 py-0.5 rounded text-xs bg-slate-800 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 border border-slate-700 transition">🗑 删除选中镜头</button>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnPlayPro6Act" class="px-2.5 py-0.5 rounded text-xs font-semibold bg-amber-500/30 hover:bg-amber-500/50 text-amber-200 border border-amber-400/60 transition" title="加载并播放 122 秒六幕烽火杯精剪镜头序列（含1P开镜与0.55×击杀慢放）">🎬 播六幕精剪Pro</button>
         <button id="btnPreviewEdl" class="px-2.5 py-0.5 rounded text-xs font-semibold bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-400/50 transition">▶ 预览已剪辑镜头序列</button>
         <button id="btnDownloadEdl" class="px-2.5 py-0.5 rounded text-xs font-semibold bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-400/50 transition">📥 导出 director_edl.json</button>
         <button id="btnDownloadReplay" class="px-2.5 py-0.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition">💾 导出 replay.json</button>
@@ -2616,6 +2690,366 @@
     }
   ]
 };
+    var GEMINI_PRO_EDL = {
+  "version": "3.0-pro-esports",
+  "title": "烽火杯 OB 精剪 · 绝密航天基地 7-Gemini 单三神仙局 (seed=2162)",
+  "fps": 60,
+  "estimated_duration_s": 122.55,
+  "shots": [
+    {
+      "id": "pro_01_establish_core",
+      "act": "第一幕 · 绝密入场",
+      "sim_time": [
+        2.0,
+        8.0
+      ],
+      "time_scale": 1.0,
+      "mode": "free_spline",
+      "target": "deepseek_vyron",
+      "fov": 62,
+      "zone": "core_five_rooms",
+      "transition": "fade_in",
+      "subtitle": "绝密航天基地 · 7位独立Gemini零共享视野单三入场",
+      "commentary": "欢迎来到绝密航天基地烽火杯AI单三焦点战，七位独立Gemini干员零共享视野同步空降核心五房与外围桥头。"
+    },
+    {
+      "id": "pro_02_establish_highground",
+      "act": "第一幕 · 抢占中控",
+      "sim_time": [
+        14.0,
+        18.0
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 54,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "Gemini-Beta(骇爪) 抢登中控二楼 +6.0m 露台架枪",
+      "commentary": "骇爪开局直扑中控二楼六米外挑露台，满改SR25第一时间卡死核心过桥视野。"
+    },
+    {
+      "id": "pro_03_vyron_bomb_tank1",
+      "act": "第二幕 · 强拆战车",
+      "sim_time": [
+        43.5,
+        48.0
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "deepseek_vyron",
+      "fov": 52,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "威龙喷气突进花园！磁吸炸弹强拆德穆兰一号无敌战车",
+      "commentary": "核心花园率先开火！威龙双喷气突进贴脸甩出磁吸炸弹，直接掀翻德穆兰一号防弹战车！"
+    },
+    {
+      "id": "pro_04_luna_volt_tank2",
+      "act": "第二幕 · 双车全灭",
+      "sim_time": [
+        53.5,
+        58.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "deepseek_vyron",
+      "fov": 50,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "露娜电击穹顶封路，威龙二发磁吸炸毁二号战车！",
+      "commentary": "露娜电击箭封锁走位，威龙顶着黄烟轰炸再补一发磁吸，两台无敌战车全部报废！"
+    },
+    {
+      "id": "pro_05_boss_slain_redcard",
+      "act": "第二幕 · 斩杀德穆兰",
+      "sim_time": [
+        59.5,
+        64.0
+      ],
+      "time_scale": 1.0,
+      "mode": "1p",
+      "target": "deepseek_vyron",
+      "fov": 40,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "K416 第一视角强杀德穆兰！185万总裁红卡秒锁安全箱",
+      "commentary": "切入威龙第一视角！K416全息开镜锁头秒杀安全总监德穆兰，一百八十五万总裁红卡秒塞安全箱！"
+    },
+    {
+      "id": "pro_06_third_party_luna_kill",
+      "act": "第二幕 · 黄雀在后",
+      "sim_time": [
+        66.2,
+        69.2
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        67.6,
+        68.8
+      ],
+      "mode": "1p",
+      "target": "gemini_luna",
+      "fov": 38,
+      "zone": "core_five_rooms",
+      "transition": "flash_cut",
+      "subtitle": "螳螂捕蝉！露娜 M7 开镜收掉残血威龙 [0.55× 慢放]",
+      "commentary": "但黄雀在后！露娜M7提前架死花园出口，开镜精准收掉残血威龙！"
+    },
+    {
+      "id": "pro_07_fourth_party_dwolf_kill",
+      "act": "第二幕 · 连环收割",
+      "sim_time": [
+        68.8,
+        72.2
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        69.6,
+        70.8
+      ],
+      "mode": "1p",
+      "target": "gpt_dwolf",
+      "fov": 40,
+      "zone": "core_five_rooms",
+      "transition": "flash_cut",
+      "subtitle": "正反打连环收割！红狼 ASh-12 巨浪重弹瞬间反杀露娜",
+      "commentary": "话音未落，红狼开外骨骼杀入战场，六甲巨浪大口径重弹两枪反杀露娜！"
+    },
+    {
+      "id": "pro_08_nox_stealth_approach",
+      "act": "第三幕 · 静默潜行",
+      "sim_time": [
+        81.0,
+        85.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "kimi_nox",
+      "fov": 52,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "无名开启静默潜行光学迷彩，企图偷渡中控桥下",
+      "commentary": "来看中控桥方向，无名开启静默潜行光学迷彩，试图贴桥下盲区偷渡蓝室。"
+    },
+    {
+      "id": "pro_09_hackclaw_snipe_nox",
+      "act": "第三幕 · 露台高打低",
+      "sim_time": [
+        85.8,
+        90.0
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        87.5,
+        88.8
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 34,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "+6.0m 中控露台高打低！骇爪 SR25 四倍镜瞬秒无名",
+      "commentary": "切骇爪四倍镜第一视角！六米露台高打低视野完全压制，SR25连点直接带走无名！"
+    },
+    {
+      "id": "pro_10_dwolf_push",
+      "act": "第三幕 · 核心遭遇",
+      "sim_time": [
+        243.5,
+        246.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "gpt_dwolf",
+      "fov": 52,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "红狼身披六级重甲持 ASh-12 压进核心连接走廊",
+      "commentary": "四分钟节点，刚舔完花园肥包的红狼身披六甲压向核心连廊。"
+    },
+    {
+      "id": "pro_11_hackclaw_duel_dwolf",
+      "act": "第三幕 · 双杀清场",
+      "sim_time": [
+        246.5,
+        250.5
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        247.5,
+        248.8
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 34,
+      "zone": "core_five_rooms",
+      "transition": "flash_cut",
+      "subtitle": "正反打对决！骇爪 SR25 穿甲连发淘汰红狼 (舔包+107万)",
+      "commentary": "正反打对决！骇爪M62穿甲弹远距离硬碎六甲，淘汰红狼再收一百零七万战利品！"
+    },
+    {
+      "id": "pro_12_uluru_ventilator_red",
+      "act": "第三幕 · 绝世大红",
+      "sim_time": [
+        516.0,
+        520.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 48,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "欧皇时刻！乌鲁鲁摸出 3×3【复苏呼吸机】(+705.7万) 锁入安全箱",
+      "commentary": "与此同时乌鲁鲁在黑蓝区摸出价值七百零五万的九格绝世大红复苏呼吸机，安全箱瞬间回本！"
+    },
+    {
+      "id": "pro_13_uluru_cement_trap",
+      "act": "第四幕 · 浇水泥蹲闸",
+      "sim_time": [
+        540.5,
+        545.0
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "qwen_uluru",
+      "fov": 50,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "老六陷阱！乌鲁鲁在蓝室电闸口浇筑速凝水泥墙架起 PKM",
+      "commentary": "九分钟拉闸期到来，乌鲁鲁直接在蓝室电闸口浇筑速凝水泥掩体，架起百发PKM守株待兔。"
+    },
+    {
+      "id": "pro_14_hackclaw_scan_expose",
+      "act": "第四幕 · 破译反老六",
+      "sim_time": [
+        558.5,
+        563.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 52,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "技能克制！骇爪拉闸前开大扫描，3D红线隔墙照出水泥后老六",
+      "commentary": "极其冷静的细节！骇爪进门前先开信号破译器，红色追踪线隔墙当场照出水泥墙后的乌鲁鲁！"
+    },
+    {
+      "id": "pro_15_hackclaw_1p_suppress_pull",
+      "act": "第四幕 · 强行拉闸",
+      "sim_time": [
+        563.5,
+        568.0
+      ],
+      "time_scale": 1.0,
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 38,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "骇爪第一视角预瞄压制水泥掩体，极限拉下蓝室一楼电闸！",
+      "commentary": "骇爪开镜预瞄死死封住水泥墙侧翼，顶着巡飞弹强行拉下蓝室一楼电闸！"
+    },
+    {
+      "id": "pro_16_centrifuge_double_switch",
+      "act": "第四幕 · 双闸合闸",
+      "sim_time": [
+        618.0,
+        623.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 54,
+      "zone": "core_five_rooms",
+      "transition": "hard_cut",
+      "subtitle": "转战离心室拉下第二闸！喷泉直升机撤离倒计时启动",
+      "commentary": "紧接着转战西侧离心室拉下第二道电闸，喷泉广场双闸直升机正式呼叫！"
+    },
+    {
+      "id": "pro_17_stinger_smoke_dropbag",
+      "act": "第五幕 · 封烟抢丢包",
+      "sim_time": [
+        581.0,
+        588.5
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 52,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "蜂医铺设立体长烟走廊！果断弃包202万抢走唯一丢包撤名额",
+      "commentary": "另一边蜂医果断铺出长烟走廊，忍痛丢弃两百万背包抢下东南试车间全场唯一丢包撤名额！"
+    },
+    {
+      "id": "pro_18_hackclaw_heli_extract",
+      "act": "第五幕 · 直升机满载",
+      "sim_time": [
+        875.5,
+        882.5
+      ],
+      "time_scale": 1.0,
+      "mode": "free_spline",
+      "target": "claude_hackclaw",
+      "fov": 58,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "骇爪双杀清场搭乘喷泉直升机满包撤离！净赚 615.7 万哈夫币",
+      "commentary": "十四分四十秒，手握双杀的骇爪顺利登上喷泉直升机满载撤离，净赚六百一十五万哈夫币！"
+    },
+    {
+      "id": "pro_19_fake_ascension_bridge_camp",
+      "act": "第六幕 · 假飞升堵桥",
+      "sim_time": [
+        1019.0,
+        1028.0
+      ],
+      "time_scale": 1.0,
+      "mode": "free_spline",
+      "target": "qwen_uluru",
+      "fov": 58,
+      "zone": "launch_bridge",
+      "transition": "stinger_cut",
+      "subtitle": "全图震屏阳谋！乌鲁鲁假接飞升爬上 +4.5m 集装箱顶架 PKM 钓鱼",
+      "commentary": "最后独狼乌鲁鲁玩出经典阳谋：假接飞升拉响全图警报，本人爬上四米五跨海大桥集装箱顶架枪钓鱼！"
+    },
+    {
+      "id": "pro_20_uluru_1p_bridge_overwatch",
+      "act": "第六幕 · 桥头统治",
+      "sim_time": [
+        1028.0,
+        1034.0
+      ],
+      "time_scale": 1.0,
+      "mode": "1p",
+      "target": "qwen_uluru",
+      "fov": 40,
+      "zone": "launch_bridge",
+      "transition": "hard_cut",
+      "subtitle": "集装箱顶第一视角：百发弹链 PKM 锁死跨海大桥唯一通道",
+      "commentary": "集装箱顶第一视角俯瞰整座跨海大桥，确认全场无人敢过桥接战后，乌鲁鲁正式开启终端驻守。"
+    },
+    {
+      "id": "pro_21_rocket_ignition_liftoff",
+      "act": "第六幕 · 飞升点火升空",
+      "sim_time": [
+        1313.0,
+        1324.0
+      ],
+      "time_scale": 1.0,
+      "mode": "rocket_cinematic",
+      "target": "qwen_uluru",
+      "fov": 56,
+      "zone": "launch_bridge",
+      "transition": "stinger_cut",
+      "subtitle": "270秒驻守完成！飞升火箭点火升空，乌鲁鲁携 1089.6 万夺魁！",
+      "commentary": "两百七十秒驻守倒计时结束！重型火箭尾焰点火拔地而起，乌鲁鲁豪取一千零八十九万哈夫币登顶全场MVP！"
+    }
+  ]
+};
 
     /* ================= Global Simulation & Broadcast Director State ================= */
     var APP = {
@@ -3789,8 +4223,39 @@
     }
 
     /* ================= EDL Cut-Sequence Preview Playback ================= */
+    function triggerStingerFlash() {
+      var fl = document.getElementById("proStingerFlash");
+      if (!fl) return;
+      fl.classList.remove("hidden");
+      fl.style.opacity = "0.85";
+      setTimeout(function() { fl.style.opacity = "0"; }, 75);
+      setTimeout(function() { fl.classList.add("hidden"); }, 230);
+    }
+
+    function launchPro6ActCut(enterBroadcast) {
+      if (!APP.replayMode || !APP.LoadedReplay) {
+        loadRecordedReplay(GEMINI_TRIAL_REPLAY, GEMINI_PRO_EDL);
+      }
+      APP.edlShots = JSON.parse(JSON.stringify(GEMINI_PRO_EDL.shots));
+      APP.selectedShotIdx = 0;
+      APP.edlPreviewTimer = 0;
+      APP.edlSimCursor = APP.edlShots[0].sim_time[0];
+      APP.edlPreviewActive = true;
+      APP.paused = false;
+      updatePlayPauseBtn();
+      var pBtn = document.getElementById("btnPreviewEdl");
+      if (pBtn) pBtn.textContent = "⏹ 停止精剪预览";
+      if (enterBroadcast) {
+        APP.viewMode = "broadcast";
+        applyViewLayout();
+      }
+      renderEdlTimeline();
+      triggerStingerFlash();
+      showBanner("🎬 已载入《烽火杯》六幕高燃精剪 EDL (21镜头 · 1P提前开镜 · 0.55×击杀慢放 · 飞升点火仰拍)！");
+    }
+
     function stepEdlPreview(realDt) {
-      if (APP.edlShots.length === 0 || APP.replayFrames.length === 0) {
+      if (APP.edlShots.length === 0 || (APP.replayFrames.length === 0 && !APP.LoadedReplay)) {
         APP.edlPreviewActive = false;
         return;
       }
@@ -3799,11 +4264,30 @@
       APP.camMode = shot.mode;
       syncCamModeButtons();
 
-      APP.edlPreviewTimer += realDt * 4.5;
-      var simT = shot.sim_time[0] + APP.edlPreviewTimer;
+      if (typeof APP.edlSimCursor !== "number" || APP.edlPreviewTimer === 0) {
+        APP.edlSimCursor = shot.sim_time[0];
+      }
+      var baseScale = shot.time_scale || 1.0;
+      var inSlowmo = false;
+      if (shot.slowmo_window && APP.edlSimCursor >= shot.slowmo_window[0] && APP.edlSimCursor <= shot.slowmo_window[1]) {
+        inSlowmo = true;
+      }
+      APP.inSlowmoWindow = inSlowmo;
+      var effRate = (inSlowmo ? Math.min(baseScale, 0.48) : (shot.slowmo_window ? Math.min(1.0, baseScale * 1.25) : baseScale)) * APP.speed;
+      var dtClamped = Math.min(0.08, realDt);
+      APP.edlPreviewTimer += dtClamped;
+      APP.edlSimCursor += dtClamped * effRate;
+      var simT = APP.edlSimCursor;
+
       if (simT >= shot.sim_time[1]) {
         APP.edlPreviewTimer = 0;
         APP.selectedShotIdx = (APP.selectedShotIdx + 1) % APP.edlShots.length;
+        var nextShot = APP.edlShots[APP.selectedShotIdx];
+        APP.edlSimCursor = nextShot ? nextShot.sim_time[0] : 0;
+        if (nextShot && (nextShot.transition === "stinger_cut" || nextShot.transition === "flash_cut")) {
+          triggerStingerFlash();
+          if (APP.audioOn) playSfx("alert");
+        }
         renderEdlTimeline();
         return;
       }
@@ -4602,74 +5086,267 @@
       sun.position.set(130, 190, -95);
       scene.add(sun);
 
-      var ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(920, 1120),
-        new THREE.MeshStandardMaterial({ color: 0x0b131d, roughness: 0.9, metalness: 0.12 })
-      );
-      ground.rotation.x = -Math.PI / 2;
-      scene.add(ground);
-      var gridHelper = new THREE.GridHelper(920, 64, 0x0ea5e9, 0x1e293b);
-      gridHelper.position.y = 0.06;
-      scene.add(gridHelper);
-
       var pxPerM = MAP_DATA.px_per_meter;
+      var mapW3D = (MAP_DATA.size ? MAP_DATA.size.w : 1400) / pxPerM;
+      var mapH3D = (MAP_DATA.size ? MAP_DATA.size.h : 1850) / pxPerM;
       function to3D(px, py) {
         return { x: (px - 700) / pxPerM, z: (py - 925) / pxPerM };
       }
 
+      // 1. Coastal Specular Ocean Surround + 1:1 Aerial Space City Base Map Ground!
+      var ocean = new THREE.Mesh(
+        new THREE.PlaneGeometry(2100, 2100),
+        new THREE.MeshStandardMaterial({ color: 0x061523, roughness: 0.18, metalness: 0.58 })
+      );
+      ocean.rotation.x = -Math.PI / 2;
+      ocean.position.y = -0.35;
+      scene.add(ocean);
+
+      var groundMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.84, metalness: 0.08 });
+      var texLoader = new THREE.TextureLoader();
+      texLoader.load(SPACE_BASE_B64, function(tex) {
+        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        groundMat.map = tex;
+        groundMat.needsUpdate = true;
+      });
+      var ground = new THREE.Mesh(new THREE.PlaneGeometry(mapW3D, mapH3D), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = 0.0;
+      scene.add(ground);
+
+      var gridHelper = new THREE.GridHelper(920, 64, 0x0ea5e9, 0x1e293b);
+      gridHelper.position.y = 0.04;
+      gridHelper.material.transparent = true;
+      gridHelper.material.opacity = 0.22;
+      scene.add(gridHelper);
+
       var mapGroup = new THREE.Group();
       scene.add(mapGroup);
-      var bldgMat = new THREE.MeshStandardMaterial({ color: 0x172536, roughness: 0.58, metalness: 0.3, transparent: true, opacity: 0.84 });
-      var coreMat = new THREE.MeshStandardMaterial({ color: 0x233554, roughness: 0.45, metalness: 0.4, transparent: true, opacity: 0.86 });
-      var edgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.62 });
+
+      // Inner Water Canals (`MAP_DATA.waters`)
+      var canalMat = new THREE.MeshStandardMaterial({ color: 0x082f49, roughness: 0.15, metalness: 0.65, transparent: true, opacity: 0.82 });
+      (MAP_DATA.waters || []).forEach(function(wpts) {
+        if (wpts.length < 3) return;
+        var wShape = new THREE.Shape();
+        var wp0 = to3D(wpts[0][0], wpts[0][1]);
+        wShape.moveTo(wp0.x, -wp0.z);
+        for (var wi = 1; wi < wpts.length; wi++) {
+          var wpi = to3D(wpts[wi][0], wpts[wi][1]);
+          wShape.lineTo(wpi.x, -wpi.z);
+        }
+        var wGeo = new THREE.ShapeGeometry(wShape);
+        wGeo.rotateX(-Math.PI / 2);
+        var wm = new THREE.Mesh(wGeo, canalMat);
+        wm.position.y = 0.05;
+        mapGroup.add(wm);
+      });
+
+      // 2. Modular Multi-Story Tactical Buildings (Concrete Facades + Glowing Window Slits + Rooftop Parapets & HVAC)
+      var bldgMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.68, metalness: 0.22, transparent: true, opacity: 0.86 });
+      var coreMat = new THREE.MeshStandardMaterial({ color: 0x263852, roughness: 0.50, metalness: 0.35, transparent: true, opacity: 0.88 });
+      var winBandMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26 });
+      var steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.68, roughness: 0.36 });
+      var edgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 });
 
       MAP_DATA.buildings.forEach(function(pts, idx) {
         if (pts.length < 3) return;
         var shape = new THREE.Shape();
         var p0 = to3D(pts[0][0], pts[0][1]);
         shape.moveTo(p0.x, -p0.z);
+        var minX = p0.x, maxX = p0.x, minZ = p0.z, maxZ = p0.z;
         for (var i = 1; i < pts.length; i++) {
           var pi = to3D(pts[i][0], pts[i][1]);
           shape.lineTo(pi.x, -pi.z);
+          if (pi.x < minX) minX = pi.x; if (pi.x > maxX) maxX = pi.x;
+          if (pi.z < minZ) minZ = pi.z; if (pi.z > maxZ) maxZ = pi.z;
         }
-        var height = (idx === 1 || idx === 8) ? 20 : (idx === 0 ? 16 : 11);
+        var isCore5 = (idx === 0 || idx === 1 || idx === 2 || idx === 5 || idx === 7 || idx === 8);
+        var height = (idx === 1 || idx === 8) ? 20.5 : (idx === 0 ? 16.5 : 11.5);
         var extrude = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
         extrude.rotateX(-Math.PI / 2);
-        mapGroup.add(new THREE.Mesh(extrude, idx === 8 ? coreMat : bldgMat));
+        mapGroup.add(new THREE.Mesh(extrude, isCore5 ? coreMat : bldgMat));
         mapGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(extrude), edgeMat));
+
+        // Architectural Floor Window Slit Bands & Rooftop HVAC Unit
+        var cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+        var bw = Math.max(4, maxX - minX), bz = Math.max(4, maxZ - minZ);
+        for (var fh = 4.2; fh < height - 2.0; fh += 4.5) {
+          var band = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.94, 0.75, bz * 0.94), winBandMat);
+          band.position.set(cx, fh, cz);
+          mapGroup.add(band);
+        }
+        var hvac = new THREE.Mesh(new THREE.BoxGeometry(Math.min(4.2, bw * 0.26), 1.5, Math.min(3.2, bz * 0.24)), steelMat);
+        hvac.position.set(cx + bw * 0.14, height + 0.75, cz);
+        mapGroup.add(hvac);
       });
 
-      // 2.5D Elevated Tactical Platforms & Shipping Containers (CEO 4F 12m, Central Control 2F 6m, Bridge Containers 4.5m, Blue/Centrifuge 3.5m)
-      var platMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 });
-      var containerMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, metalness: 0.35, roughness: 0.55 });
-      [
-        ["poi_ceo", 12.0, 14, 0.6, 14, platMat],
-        ["poi_ctrl_in", 6.0, 16, 0.5, 10, platMat],
-        ["bridge_camp", 4.5, 5.2, 4.5, 10.5, containerMat],
-        ["poi_blue", 3.5, 11, 0.4, 9, platMat],
-        ["poi_centrifuge", 3.5, 11, 0.4, 9, platMat],
-        ["extract_rocket", 3.0, 18, 3.0, 18, platMat]
-      ].forEach(function(pl) {
-        var lm = MAP_DATA.landmarks[pl[0]];
+      // 3. Signature Space City Elevated Structures:
+      // 3a. CEO 4F Elevated Command Deck & 4 Inter-Building Skybridges (+12.0m)
+      var glassRailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.34 });
+      if (MAP_DATA.landmarks.poi_ceo) {
+        var ceoP = to3D(MAP_DATA.landmarks.poi_ceo.x, MAP_DATA.landmarks.poi_ceo.y);
+        var ceoDeck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.55, 16), steelMat);
+        ceoDeck.position.set(ceoP.x, 11.8, ceoP.z);
+        mapGroup.add(ceoDeck);
+        ["poi_centrifuge", "poi_blue", "poi_buoyancy", "poi_black"].forEach(function(nbKey) {
+          var nb = MAP_DATA.landmarks[nbKey];
+          if (!nb) return;
+          var np = to3D(nb.x, nb.y);
+          var dx = np.x - ceoP.x, dz = np.z - ceoP.z;
+          var dist = Math.hypot(dx, dz);
+          var ang = Math.atan2(dx, dz);
+          var sbGroup = new THREE.Group();
+          sbGroup.position.set((ceoP.x + np.x) * 0.5, 11.75, (ceoP.z + np.z) * 0.5);
+          sbGroup.rotation.y = ang;
+          sbGroup.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.4, dist * 0.72), steelMat));
+          var rL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, dist * 0.72), glassRailMat);
+          rL.position.set(-1.62, 0.65, 0);
+          var rR = rL.clone(); rR.position.x = 1.62;
+          sbGroup.add(rL); sbGroup.add(rR);
+          mapGroup.add(sbGroup);
+        });
+      }
+
+      // 3b. Central Control 2F Overhanging Sniper Terrace (+6.0m) & Central Bridge
+      if (MAP_DATA.landmarks.poi_ctrl_in) {
+        var ctP = to3D(MAP_DATA.landmarks.poi_ctrl_in.x, MAP_DATA.landmarks.poi_ctrl_in.y);
+        var ctDeck = new THREE.Mesh(new THREE.BoxGeometry(22, 0.45, 11), steelMat);
+        ctDeck.position.set(ctP.x, 5.85, ctP.z);
+        mapGroup.add(ctDeck);
+        var ctRail = new THREE.Mesh(new THREE.BoxGeometry(22, 1.05, 0.25), coreMat);
+        ctRail.position.set(ctP.x, 6.55, ctP.z + 5.35);
+        mapGroup.add(ctRail);
+        [-8, 0, 8].forEach(function(ox) {
+          var pil = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 5.8, 10), steelMat);
+          pil.position.set(ctP.x + ox, 2.9, ctP.z + 4.8);
+          mapGroup.add(pil);
+        });
+      }
+
+      // 3c. Launch Pad Sea-Crossing Bridge (94m Asphalt Deck, Sea Piers, Guardrails, Truss Portals & +4.5m Containers)
+      var asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.85, metalness: 0.1 });
+      var contOrangeMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.38, roughness: 0.52 });
+      var contBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.38, roughness: 0.52 });
+      var bStart = to3D(608, 1106), bEnd = to3D(548, 1304);
+      var bDx = bEnd.x - bStart.x, bDz = bEnd.z - bStart.z;
+      var bLen = Math.hypot(bDx, bDz), bAng = Math.atan2(bDx, bDz);
+      var bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set((bStart.x + bEnd.x) * 0.5, 0, (bStart.z + bEnd.z) * 0.5);
+      bridgeGroup.rotation.y = bAng;
+
+      var bridgeRoad = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.65, bLen), asphaltMat);
+      bridgeRoad.position.y = 1.15;
+      bridgeGroup.add(bridgeRoad);
+      [-7.45, 7.45].forEach(function(gx) {
+        var gr = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, bLen), steelMat);
+        gr.position.set(gx, 2.0, 0);
+        bridgeGroup.add(gr);
+      });
+      [-0.34, -0.11, 0.11, 0.34].forEach(function(frac) {
+        var bzOff = bLen * frac;
+        var pierL = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 3.2, 12), bldgMat);
+        pierL.position.set(-4.8, -0.2, bzOff);
+        var pierR = pierL.clone(); pierR.position.x = 4.8;
+        var portalTop = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.55, 0.55), steelMat);
+        portalTop.position.set(0, 7.2, bzOff);
+        var portalColL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.8, 0.45), steelMat);
+        portalColL.position.set(-7.45, 4.3, bzOff);
+        var portalColR = portalColL.clone(); portalColR.position.x = 7.45;
+        bridgeGroup.add(pierL); bridgeGroup.add(pierR);
+        bridgeGroup.add(portalTop); bridgeGroup.add(portalColL); bridgeGroup.add(portalColR);
+      });
+      mapGroup.add(bridgeGroup);
+
+      if (MAP_DATA.landmarks.bridge_camp) {
+        var bcP = to3D(MAP_DATA.landmarks.bridge_camp.x, MAP_DATA.landmarks.bridge_camp.y);
+        var c1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.35, 6.4), contOrangeMat);
+        c1.position.set(bcP.x, 2.32, bcP.z); c1.rotation.y = bAng;
+        var c2 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.35, 6.4), contBlueMat);
+        c2.position.set(bcP.x + 2.8, 2.32, bcP.z + 1.1); c2.rotation.y = bAng + 0.04;
+        var cTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 6.4), contOrangeMat);
+        cTop.position.set(bcP.x + 0.2, 3.95, bcP.z); cTop.rotation.y = bAng;
+        mapGroup.add(c1); mapGroup.add(c2); mapGroup.add(cTop);
+      }
+
+      // Blue/Centrifuge 3.5m Switch Platforms & Fountain Helipad Ring
+      ["poi_blue", "poi_centrifuge"].forEach(function(pk) {
+        var lm = MAP_DATA.landmarks[pk];
         if (!lm) return;
-        var pos = to3D(lm.x, lm.y);
-        var m = new THREE.Mesh(new THREE.BoxGeometry(pl[2], pl[3], pl[4]), pl[5]);
-        m.position.set(pos.x, pl[3] > 2 ? pl[1] / 2 : pl[1] - pl[3] / 2, pos.z);
-        mapGroup.add(m);
+        var pp = to3D(lm.x, lm.y);
+        var pm = new THREE.Mesh(new THREE.BoxGeometry(11, 0.4, 9), steelMat);
+        pm.position.set(pp.x, 3.3, pp.z);
+        mapGroup.add(pm);
       });
+      if (MAP_DATA.landmarks.extract_heli) {
+        var hp = to3D(MAP_DATA.landmarks.extract_heli.x, MAP_DATA.landmarks.extract_heli.y);
+        var heliRing = new THREE.Mesh(new THREE.RingGeometry(5.6, 6.3, 32), new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide }));
+        heliRing.rotation.x = -Math.PI / 2;
+        heliRing.position.set(hp.x, 0.12, hp.z);
+        mapGroup.add(heliRing);
+      }
 
-      // Rocket Gantry
+      // 3d. Haavk Core Signal Jamming Perimeter Laser Boundary & Boss Courtyard Marker
+      if (MAP_DATA.core_jam_zone) {
+        var jz = MAP_DATA.core_jam_zone;
+        var jp1 = to3D(jz.x1, jz.y1), jp2 = to3D(jz.x2, jz.y2);
+        var jamMat = new THREE.MeshBasicMaterial({ color: 0xa855f7 });
+        [[jp1.x, jp1.z], [jp2.x, jp1.z], [jp2.x, jp2.z], [jp1.x, jp2.z]].forEach(function(c) {
+          var pyl = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 7.0, 10), jamMat);
+          pyl.position.set(c[0], 3.5, c[1]);
+          mapGroup.add(pyl);
+        });
+        var jamPts = [
+          new THREE.Vector3(jp1.x, 5.5, jp1.z), new THREE.Vector3(jp2.x, 5.5, jp1.z),
+          new THREE.Vector3(jp2.x, 5.5, jp2.z), new THREE.Vector3(jp1.x, 5.5, jp2.z),
+          new THREE.Vector3(jp1.x, 5.5, jp1.z)
+        ];
+        mapGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(jamPts), new THREE.LineBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.75 })));
+      }
+
+      // 3e. Launch Pad Base, 4-Column Steel Lattice Gantry Tower & 4-Booster Heavy Ascension Rocket
       var rPos = to3D(MAP_DATA.landmarks.extract_rocket.x, MAP_DATA.landmarks.extract_rocket.y);
+      var launchPadBase = new THREE.Mesh(new THREE.BoxGeometry(22, 3.0, 22), steelMat);
+      launchPadBase.position.set(rPos.x, 1.5, rPos.z);
+      mapGroup.add(launchPadBase);
+
+      var gantryGroup = new THREE.Group();
+      gantryGroup.position.set(rPos.x + 6.2, 3.0, rPos.z - 2.2);
+      [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]].forEach(function(leg) {
+        var col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 33, 8), steelMat);
+        col.position.set(leg[0], 16.5, leg[1]);
+        gantryGroup.add(col);
+      });
+      for (var glv = 5; glv <= 30; glv += 5) {
+        var gDeck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.25, 3.8), steelMat);
+        gDeck.position.y = glv;
+        gantryGroup.add(gDeck);
+      }
+      var umbArm = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.65, 0.75), steelMat);
+      umbArm.position.set(-3.0, 22.0, 2.0);
+      gantryGroup.add(umbArm);
+      mapGroup.add(gantryGroup);
+
       var rocketGroup = new THREE.Group();
-      var bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 26, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.35 }));
-      bodyMesh.position.y = 16;
-      var coneMesh = new THREE.Mesh(new THREE.ConeGeometry(2.4, 6.5, 16), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
-      coneMesh.position.y = 32.2;
-      var flameMesh = new THREE.Mesh(new THREE.ConeGeometry(3.8, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+      var rocketHullMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.48, roughness: 0.30 });
+      var rocketRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.36 });
+      var bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 27, 20), rocketHullMat);
+      bodyMesh.position.y = 16.5;
+      var coneMesh = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6.8, 20), rocketRedMat);
+      coneMesh.position.y = 33.4;
+      rocketGroup.add(bodyMesh); rocketGroup.add(coneMesh);
+      [0, Math.PI / 2, Math.PI, Math.PI * 1.5].forEach(function(ba) {
+        var bx = Math.cos(ba) * 2.9, bz = Math.sin(ba) * 2.9;
+        var bst = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.95, 14.5, 12), rocketHullMat);
+        bst.position.set(bx, 10.2, bz);
+        var bCone = new THREE.Mesh(new THREE.ConeGeometry(0.82, 2.5, 12), rocketRedMat);
+        bCone.position.set(bx, 18.7, bz);
+        rocketGroup.add(bst); rocketGroup.add(bCone);
+      });
+      var flameMesh = new THREE.Mesh(new THREE.ConeGeometry(4.2, 13, 14), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
       flameMesh.rotation.x = Math.PI;
       flameMesh.position.y = 0;
       flameMesh.visible = false;
-      rocketGroup.add(bodyMesh); rocketGroup.add(coneMesh); rocketGroup.add(flameMesh);
+      rocketGroup.add(flameMesh);
       rocketGroup.position.set(rPos.x, 0, rPos.z);
       scene.add(rocketGroup);
 
@@ -5076,7 +5753,12 @@
         vm.muzzleLight.intensity = 0;
         if (th.camera.fov !== 58) { th.camera.fov = 58; th.camera.updateProjectionMatrix(); }
         var desiredPos, desiredLook;
-        if (APP.camMode === "free_spline") {
+        if (APP.camMode === "rocket_cinematic") {
+          var rkPos = th.to3D(MAP_DATA.landmarks.extract_rocket.x, MAP_DATA.landmarks.extract_rocket.y);
+          var rkY = th.rocketGroup ? th.rocketGroup.position.y : 0;
+          desiredPos = new THREE.Vector3(rkPos.x + 34, 5.2, rkPos.z + 30);
+          desiredLook = new THREE.Vector3(rkPos.x, rkY + 18.0, rkPos.z);
+        } else if (APP.camMode === "free_spline") {
           var ang = now * 0.00045;
           desiredPos = new THREE.Vector3(fp.x + Math.cos(ang) * 34, fElev + 24, fp.z + Math.sin(ang) * 34);
           desiredLook = new THREE.Vector3(fp.x, fElev + 1.5, fp.z);
@@ -5091,11 +5773,105 @@
         th.camera.lookAt(th.camLook);
       }
 
-      var camLabel = APP.camMode === "1p" ? "1P真持枪" : (APP.camMode === "free_spline" ? "无人机" : "3P关节跟拍");
+      var camLabel = APP.camMode === "1p" ? "1P真持枪" : (APP.camMode === "rocket_cinematic" ? "火箭仰拍" : (APP.camMode === "free_spline" ? "无人机" : "3P关节跟拍"));
       var obTitle = document.getElementById("obCamTitle");
       if (obTitle && foc) obTitle.textContent = "OB 3D · " + foc.llm_name.split("-")[0] + " " + foc.operator + " (" + camLabel + ")";
 
+      if (APP.viewMode === "broadcast") {
+        updateProBroadcastHud(w, foc, fElev, camLabel);
+      }
+
       th.renderer.render(th.scene, th.camera);
+    }
+
+    function updateProBroadcastHud(w, foc, fElev, camLabel) {
+      if (!w || !foc) return;
+      var mm = Math.floor(w.time / 60), ss = Math.floor(w.time % 60);
+      var clk = document.getElementById("proHudClock");
+      if (clk) clk.textContent = (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+
+      var aliveN = 0, totalPool = 0;
+      w.agents.forEach(function(a) {
+        if (a.alive && !a.extracted) aliveN++;
+        totalPool += agentSafeValue(a) + (a.alive ? agentFloatValue(a) : 0);
+      });
+      var alvEl = document.getElementById("proHudAlive");
+      if (alvEl) alvEl.textContent = "在场 " + aliveN + "/7";
+      var plEl = document.getElementById("proHudPool");
+      if (plEl) plEl.textContent = "总产值 " + (totalPool / 10000).toFixed(1) + "万";
+
+      var phaseTxt = "核心五房搜掠";
+      if (w.time >= 1310) phaseTxt = "🚀 飞升火箭点火";
+      else if (w.time >= 920) phaseTxt = "🌉 飞升者大桥博弈";
+      else if (w.time >= 615) phaseTxt = "🚁 双闸直升机倒计时";
+      else if (w.time >= 540) phaseTxt = "🎒 试车间丢包撤开放";
+      else if (w.time >= 120 && w.time < 260) phaseTxt = "◆ 曼德尔砖解锁争夺";
+      else if (w.boss && w.boss.alive && w.time >= 35) phaseTxt = "☠ 德穆兰战车交火";
+      var phEl = document.getElementById("proHudPhase");
+      if (phEl) phEl.textContent = phaseTxt;
+
+      var smEl = document.getElementById("proHudSlowmo");
+      if (smEl) {
+        if (APP.edlPreviewActive && APP.inSlowmoWindow) smEl.classList.remove("hidden");
+        else smEl.classList.add("hidden");
+      }
+
+      // Active Pro EDL Shot Act & Commentary Subtitle
+      var curShot = APP.edlPreviewActive ? APP.edlShots[APP.selectedShotIdx] : null;
+      var actEl = document.getElementById("proActLabel");
+      var subEl = document.getElementById("proSubtitleText");
+      if (curShot && (curShot.subtitle || curShot.act)) {
+        if (actEl) actEl.textContent = curShot.act || "DELTA SIM PRO OB";
+        if (subEl) subEl.textContent = curShot.subtitle || curShot.id;
+      } else {
+        if (actEl) actEl.textContent = phaseTxt + " · 实时AI心声";
+        if (subEl) subEl.textContent = foc.monologue || foc.action || "正在搜索绝密航天基地高价值物资...";
+      }
+
+      // Top-Right Esports Kill & Major Objective Feed (latest 4 kill/boss/extract/counter events <= w.time)
+      var kfEl = document.getElementById("proKillFeed");
+      if (kfEl) {
+        var recent = (w.events || []).filter(function(ev) {
+          var k = ev.kind || ev.type || "";
+          return ev.t <= w.time + 0.5 && (k === "pvp_kill" || k === "boss_kill" || k === "boss_tank" || k === "skill_counter" || k === "extract_ok" || k === "ascension_bait");
+        }).slice(-4);
+        kfEl.innerHTML = recent.map(function(ev) {
+          var k = ev.kind || ev.type || "";
+          var badgeCls = k === "pvp_kill" || k === "boss_kill" ? "border-rose-500/70 bg-rose-950/85 text-rose-100"
+            : (k === "extract_ok" ? "border-emerald-500/70 bg-emerald-950/85 text-emerald-100" : "border-amber-500/70 bg-slate-950/85 text-amber-100");
+          var txt = (ev.msg || ev.text || "").replace(/，舔包.*$/, "");
+          return '<div class="px-2.5 py-1 rounded border-r-4 ' + badgeCls + ' text-[11px] font-bold shadow-lg backdrop-blur truncate max-w-xs">' + txt + '</div>';
+        }).join("");
+      }
+
+      // Bottom Observed Operator Broadcast Card
+      var cb = document.getElementById("proPlayerColorBar");
+      if (cb) cb.style.backgroundColor = foc.color || "#38bdf8";
+      var pn = document.getElementById("proPlayerName");
+      if (pn) pn.textContent = foc.llm_name + " · " + foc.operator;
+      var pc = document.getElementById("proPlayerCamTag");
+      if (pc) pc.textContent = camLabel.toUpperCase();
+      var pk = document.getElementById("proPlayerKills");
+      if (pk) pk.textContent = (foc.kills || 0) + " KILLS";
+      var pg = document.getElementById("proPlayerGear");
+      if (pg) pg.textContent = (foc.weapon ? foc.weapon.name + " (" + foc.weapon.ammo + ")" : "K416") + " · " + (foc.armorTier || 5) + "级甲 · 高程 +" + fElev.toFixed(1) + "m";
+      var hpPct = Math.max(0, Math.min(100, foc.hp || 0));
+      var hpBar = document.getElementById("proPlayerHpBar");
+      if (hpBar) {
+        hpBar.style.width = hpPct + "%";
+        hpBar.className = "h-full transition-all duration-150 " + (hpPct > 55 ? "bg-emerald-400" : (hpPct > 25 ? "bg-amber-400" : "bg-rose-500"));
+      }
+      var netVal = agentSafeValue(foc) + (foc.alive ? agentFloatValue(foc) : 0);
+      var nvEl = document.getElementById("proPlayerNetVal");
+      if (nvEl) nvEl.textContent = netVal.toLocaleString();
+      var sfEl = document.getElementById("proPlayerSafeItems");
+      if (sfEl) {
+        var sItems = foc.safebox || [];
+        sfEl.innerHTML = sItems.length ? sItems.slice(0, 4).map(function(it) {
+          var nm = typeof it === "string" ? it : (it.name || "高价值物资");
+          return '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">' + nm + '</span>';
+        }).join("") : '<span class="text-[10px] text-slate-500">暂无保底大红</span>';
+      }
     }
 
     function hotSwapGlbFiles(fileList) {
@@ -5355,19 +6131,41 @@
     function applyViewLayout() {
       var v2 = document.getElementById("view2dWrap");
       var v3 = document.getElementById("view3dWrap");
-      if (APP.viewMode === "2d") {
+      var chrome = document.getElementById("obChromeBar");
+      var proHud = document.getElementById("proBroadcastHud");
+      if (APP.viewMode === "broadcast") {
+        v2.classList.add("hidden");
+        v3.classList.remove("hidden");
+        v3.className = "fixed inset-0 w-screen h-screen bg-slate-950 z-50 flex flex-col";
+        if (chrome) chrome.classList.add("hidden");
+        if (proHud) proHud.classList.remove("hidden");
+      } else if (APP.viewMode === "2d") {
         v2.classList.remove("hidden");
         v3.classList.add("hidden");
+        if (chrome) chrome.classList.remove("hidden");
+        if (proHud) proHud.classList.add("hidden");
       } else if (APP.viewMode === "3d") {
         v2.classList.add("hidden");
         v3.classList.remove("hidden");
         v3.className = "relative flex-1 w-full h-full bg-slate-950 z-20 flex flex-col";
+        if (chrome) chrome.classList.remove("hidden");
+        if (proHud) proHud.classList.add("hidden");
       } else {
         v2.classList.remove("hidden");
         v3.classList.remove("hidden");
         v3.className = "absolute bottom-11 right-2.5 w-64 sm:w-80 h-44 sm:h-52 rounded-lg overflow-hidden border-2 border-sky-400/60 bg-slate-950 shadow-2xl z-20 flex flex-col";
+        if (chrome) chrome.classList.remove("hidden");
+        if (proHud) proHud.classList.add("hidden");
       }
+      document.querySelectorAll(".view-btn").forEach(function(b) {
+        var on = b.getAttribute("data-view") === APP.viewMode;
+        var isPro = b.getAttribute("data-view") === "broadcast";
+        b.className = "view-btn px-2 py-0.5 rounded " + (on
+          ? (isPro ? "bg-amber-500 text-slate-950 font-bold" : "bg-sky-600/80 text-white font-semibold")
+          : (isPro ? "text-amber-300 hover:text-white font-semibold" : "text-slate-300 hover:text-white"));
+      });
       handleResize();
+      setTimeout(handleResize, 40);
     }
 
     function handleResize() {
@@ -5573,6 +6371,32 @@
         }
       });
 
+      document.getElementById("btnPlayPro6Act").addEventListener("click", function() {
+        launchPro6ActCut(false);
+      });
+
+      document.getElementById("btnProToggle6Act").addEventListener("click", function() {
+        launchPro6ActCut(true);
+      });
+
+      document.getElementById("btnProCamCycle").addEventListener("click", function() {
+        var modes = ["3p_follow", "1p", "free_spline", "rocket_cinematic"];
+        APP.camMode = modes[(modes.indexOf(APP.camMode) + 1) % modes.length];
+        syncCamModeButtons();
+      });
+
+      document.getElementById("btnExitBroadcast").addEventListener("click", function() {
+        APP.viewMode = "pip";
+        applyViewLayout();
+      });
+
+      window.addEventListener("keydown", function(e) {
+        if (e.key === "Escape" && APP.viewMode === "broadcast") {
+          APP.viewMode = "pip";
+          applyViewLayout();
+        }
+      });
+
       // Delegated click on Leaderboard & Event Feed & EDL Shots
       document.getElementById("leaderboardList").addEventListener("click", function(e) {
         var card = e.target.closest(".agent-card");
@@ -5760,7 +6584,7 @@
       handleResize();
       initThreeScene();
       bindControls();
-      loadRecordedReplay(GEMINI_TRIAL_REPLAY, GEMINI_TRIAL_EDL);
+      loadRecordedReplay(GEMINI_TRIAL_REPLAY, GEMINI_PRO_EDL);
       fit2dView("all");
       requestAnimationFrame(mainLoop);
     });

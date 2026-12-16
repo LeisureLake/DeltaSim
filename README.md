@@ -1,47 +1,44 @@
-# DeltaSim v2.0: 绝密航天基地 7-AI 单三斗蛐蛐仿真与全 3D 导播台
+# DeltaSim v3.0: 绝密航天基地 7-AI 单三仿真 · 烽火杯纯净 OB 转播台 · Blender 4.x/5.x 实机渲染管线
 
-面向《三角洲行动》绝密航天基地（Space City）的 **7 大模型单三搜打撤斗蛐蛐仿真引擎 + 3P 关节干员 / 3D 技能 / 真 1P 持枪开镜非编导播台 + GLB 热替换 + Blender 4.x EDL 离线批渲染管线**。
+面向《三角洲行动》绝密航天基地（Space City）的 **7 大模型单三搜打撤斗蛐蛐仿真引擎 + 3D 实景贴图与职业赛纯净 OB 导播台 + Blender 4.x / 5.x (OptiX GPU) 实机渲染 + FFmpeg 声画后期合成管线**。
 
-## v2.0 核心特性与目录
+## v3.0 核心升级（对齐 [ROADMAP_V3.md](ROADMAP_V3.md)）
 
-- `web/delta_space_city_director.html`：单文件全 3D 非编导播台（默认内嵌 **7-Gemini 独立子代理零共享视野实测神仙局 `seed=2162`**，时长 `22:02`，戏剧度评分 `564`，含 `15` 段自动粗剪 `Shot`）。
-  - **16 关节程序化 3P 战术人体与干员辨识挂件**：包含双段摆腿屈膝步态、战术防弹背心、头盔发光护目镜、双手持枪后坐与十字枪口焰、左手治疗针，以及 7 位干员专属 3D 挂件（威龙双喷气背包、乌鲁鲁重型防爆盔+肩扛巡飞弹筒、红狼外骨骼腿架、露娜背挂复合弓、骇爪狙击兜帽、无名线框光学迷彩场、蜂医悬浮医疗无人机），外加安全总监德穆兰（M700 红激光锁头）与两台带琥珀色防弹护盾的遥控战车。
-  - **7 干员全 3D 技能特效 (`vfxGroup`)**：乌鲁鲁 3D 速凝水泥掩体墙与抛物线带翼巡飞弹、骇爪/露娜扫描扩散波与 3D 红色贝塞尔敌方追踪弧线、威龙磁吸炸弹/红狼手炮抛物线与爆轰球、威龙喷气突进环、露娜青色电击穹顶、蜂医治疗光环与多层立体体积烟雾团、德穆兰黄烟轰炸信标柱。
-  - **真第一人称持枪开镜 (`1P主视角` + `ADS:自动/常开镜/腰射`)**：挂载于摄像机的双手战术护臂手套 + 7 把结构化 3D 主武器（`K416`、`SR25` 4 倍长镜筒带 3D 绿十字分划板、`M7` 沙色战斗步枪、`ASh-12` 无托大口径双室制退器、`PKM` 绿色百发弹链箱、`AS-Val` 一体粗消音管、`M4A1` 卡宾枪；全息瞄具内置 3D 红色准星环），具备双正弦步伐起伏、转向反向摆枪、平滑举镜 ADS 插值、开火后坐回弹、动态点光源枪口火光与物理抛物线黄铜弹壳抛壳。
-  - **外部 `.glb / .gltf` 实时热替换 (`导入GLB`)**：无需后端即可在浏览器内直接导入干员或航天基地白模 `.glb` 文件（文件名包含干员 ID 如 `vyron.glb`、`hackclaw.glb`、`uluru.glb` 或 `space_city.glb`），自动接管程序化小人并驱动 `AnimationMixer` 骨骼动画。
-- `models/`：本地 `.glb` 模型存放目录（详见 `models/README.md` 命名规范，导播网关与 Blender 脚本均会自动扫描此目录）。
-- `data/gemini_7p_decisions.json`：7 个彼此隔离、零共享视野的独立 Gemini 实例根据各自出生点与干员枪械算出的完整四阶段战术与条件反应台词表。
-- `data/space_city_map_data.json`：整合 `1400×1850` 航天基地 16px 全连通寻路网格（3831 节点）、31 处地标、护甲5弹药5实战距离 TTK 曲线、交易行枪械改枪造价与大红尺寸物价。
-- `sim/engine.py` & `sim/llm_brain.py`：支持 **2.5D 楼层高差克制**（总裁 4F `+12m`、中控 2F `+6m`、大桥集装箱顶 `+4.5m`、蓝室/离心 `+3.5m`、发射台 `+3m`）、**核心区哈夫克信号屏蔽视野裁剪**、**逐帧 3D 技能/水泥墙/开火/打药遥测输出**、**3×3 安全箱按单格价值自动腾笼换鸟**，以及多模型后端切换（`--provider playbook | gemini-cli | gemini-api | openai | utility`）。
-- `sim/batch_arena.py`：多局批跑与**戏剧度评分筛选器**（自动挑出同时触发老太争夺、大招反蹲闸、摸百万大红与假飞升堵桥的高能对局）。
-- `server/director_server.py`：本地轻量导播网关（默认端口 `8095`，提供 `/api/models`、`/api/replays` 与 `/api/run`）。
-- `tools/blender_import_edl.py`：Blender 4.x v2.0 导入与批渲染脚本——优先加载 `models/operators/<id>.glb` 与 `models/map/space_city.glb`，缺失时自动回退至 16 部件关节战术人体并写入双腿步态摆动与开火后坐关键帧，同时按 EDL 执行 `Timeline Markers` 1P/3P/轨道多机位硬切与分区 Collection 显存剔除。
+- `web/delta_space_city_director.html`：单文件全 3D 职业赛非编导播台（默认载入 **7-Gemini 盲测神仙局 `seed=2162`** 及 **21 镜头六幕烽火杯精剪 `gemini_7p_pro_edl.json`**）。
+  - **航天基地 3D 场景立体还原**：1:1 航拍地形底图精确映射、海岸镜面水体与内河航道、多层发光窗带战术建筑与屋顶空调机组、**总裁室 4F 四向高架连廊 (`+12m`)**、**中控二楼外挑露台 (`+6m`)**、**发射区跨海大桥**（沥青桥面、海中桥墩、护栏、门架桁架与 `+4.5m` 堵桥集装箱群）、**四立柱钢桁架火箭发射塔 + 四助推重型飞升火箭**、**核心五房哈夫克紫色激光屏蔽边界**。
+  - **📺 纯净赛事 OB 转播模式**：顶栏一键切入全屏烽火杯官方赛事包装（顶部赛事信息条、右上角实时 Kill Feed、底部主观战选手血甲/收益/3×3 安全箱保底大红卡片、Stinger 闪白切镜转场、`0.55×` 击杀慢放标签与底部解说字幕条）。
+  - **16 关节 3P 干员 + 7 干员全 3D 技能 + 真 1P 双手持枪举镜抛壳 + `.glb` 实时热替换**。
+- `tools/blender_import_edl.py`（**v3.0，兼容 Blender 4.2+ 与 Blender 5.4.0 Alpha / RTX 4080 SUPER**）：
+  - 完整 CLI：`--models-dir`、`--save-blend`、`--engine CYCLES|EEVEE`（自动适配 Blender 4.x `BLENDER_EEVEE_NEXT` 与 5.x `BLENDER_EEVEE`）、`--samples`、`--res`、`--fps`、`--shot`（支持单镜头 10 秒快速试光）、`--format PNG|FFMPEG`、`--render`，自动启用 NVIDIA OptiX / CUDA / Metal GPU 渲染。
+  - 实机光影与后期：Nishita 物理天空 + 海岸黄昏双太阳光 + 有界海岸体积雾（`Principled Volume` 空气透视不黑天）+ `data/space_city_base.jpg` 地面凹凸贴图 + `AgX Medium High Contrast` + 运动模糊 + 3P 目标跟踪景深 DoF + 跨版本 Compositor `Glare (Fog Glow)`。
+  - 实战 VFX 关键帧与 GLB 骨骼 NLA 状态机：自动生成枪口点光源火舌、高速曳光弹、乌鲁鲁水泥墙与巡飞弹、威龙磁吸爆轰火球、露娜青色电穹顶、骇爪扫描波与红激光追踪线、蜂医 `Principled Volume` 体积烟团、德穆兰红激光及飞升火箭点火升空；导入外部绑骨 `.glb` 时自动识别 `Idle / Run / Fire / Heal / Death` 动作切片写入 NLA 状态机轨道，并支持 `slowmo_window` 击杀慢放曲线。
+- `tools/generate_pro_edl.py` & `replays/gemini_7p_pro_edl.json`：将 22 分钟完整对局浓缩为 **122 秒六幕高燃职业赛叙事**（含交火前 1P 提前开镜、正反打、`0.55×` 击杀慢放与低仰角火箭点火升空镜头）。
+- `tools/post_edit_pro.py`：跨平台（Windows / macOS / Linux）FFmpeg 职业赛后期合成管线——自动调用 `edge-tts` / Windows SAPI / macOS `say` 合成解说配音，纯标准库合成 **44.1kHz 立体声 132-BPM 战术电子鼓点 BGM + 帧同步枪炮/磁吸爆轰/扫描/击杀提示音/切镜 Stinger 音效 + 语音自动闪避（Sidechain Ducking）**，叠加 Teal & Orange 电影调色与 `.ass` 双层赛事字幕输出 `1080p60 MP4`。
 
-## 常用本地命令
+## 常用命令（Windows RTX 4080 SUPER / macOS 通用）
 
-1. **用 7-Gemini 真实决策批量刷高能局并自动评分选片**：
-   ```bash
-   python3 sim/batch_arena.py --runs 16 --base-seed 2026
-   ```
-2. **接入本机 Gemini CLI 或 Gemini/DeepSeek API 实时跑局**（先将 `.env.example` 复制为 `.env` 填入 API Key，或配置好本机 `gemini` CLI）：
-   ```bash
-   python3 sim/engine.py --provider gemini-cli --seed 3001 --out-prefix live_gemini
-   python3 sim/engine.py --provider gemini-api --seed 3001 --out-prefix api_gemini
-   ```
-3. **启动本地导播网关**（随后在浏览器访问本机 `127.0.0.1:8095`）：
+1. **启动全 3D 职业赛导播台**（浏览器打开 `127.0.0.1:8095`，点击顶栏 **📺 纯净赛事OB** -> **🎬 六幕精剪连播**）：
    ```bash
    python3 server/director_server.py --port 8095
    ```
-4. **将导播台定稿的 `director_edl.json` 送入 Blender 4.x 离线批渲染**：
-   ```bash
-   blender -b -P tools/blender_import_edl.py -- \
-     --replay replays/gemini_7p_trial_replay.json \
-     --edl replays/gemini_7p_trial_edl.json \
-     --map-data data/space_city_map_data.json \
-     --models-dir models/ \
-     --out-dir renders/ --render
+2. **Blender 5.4 Alpha / 4.x 先单镜头 10 秒试光并导出 `.blend` 工程（Windows PowerShell 示例）**：
+   ```powershell
+   & "E:\program\blender-5.4.0-alpha+main.faa17d90727b-windows.amd64-release\blender.exe" -b -P tools/blender_import_edl.py -- `
+     --replay replays/gemini_7p_trial_replay.json `
+     --edl replays/gemini_7p_pro_edl.json `
+     --map-data data/space_city_map_data.json `
+     --models-dir models/ `
+     --save-blend renders/space_city_v3.blend `
+     --engine CYCLES --samples 64 --res 1920x1080 --fps 60 `
+     --shot pro_03_vyron_bomb_tank1 --format FFMPEG --out-dir renders/ --render
    ```
-
-## 下一步开发路线图（v3.0）
-
-关于 **航天基地 3D 场景还原**、**Blender 实机级渲染管线升级** 与 **职业赛 OB 转播剪辑包装** 的完整方案与分步执行清单，请查看 [ROADMAP_V3.md](ROADMAP_V3.md)。
+   （确认光影质感满意后，去掉 `--shot pro_03_vyron_bomb_tank1` 即可整片批渲染全部 21 个高燃镜头。）
+3. **FFmpeg 一键合成解说配音 + 战术电音鼓点 + 交火击杀 SFX + 调色与赛事字幕成片**：
+   ```bash
+   python3 tools/post_edit_pro.py \
+     --edl replays/gemini_7p_pro_edl.json \
+     --replay replays/gemini_7p_trial_replay.json \
+     --renders-dir renders/ \
+     --out renders/delta_space_city_pro_highlight.mp4
+   ```
+   （在尚未跑 Blender 渲染前，可追加 `--demo-slate` 参数先行测试全套 122 秒配音、电音鼓点、枪炮击杀音效与 `.ass` 赛事字幕合成效果。）
