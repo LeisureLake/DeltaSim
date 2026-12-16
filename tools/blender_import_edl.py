@@ -461,13 +461,16 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
     link_exclusively(ocean, col)
 
     # Check external high-detail Space City GLB first!
-    glb_map = os.path.join(models_dir, "map", "space_city.glb")
-    if os.path.isfile(glb_map):
-        print(f"[DeltaSim Blender v3.0] Loading external Space City map GLB: {glb_map}")
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=glb_map)
-        for obj in set(bpy.data.objects) - before:
-            link_exclusively(obj, col)
+    map_dir = os.path.join(models_dir, "map")
+    ext_map = None
+    if os.path.isdir(map_dir):
+        for fn in sorted(os.listdir(map_dir)):
+            if os.path.splitext(fn.lower())[1] in (".glb", ".gltf", ".fbx", ".blend", ".obj"):
+                ext_map = os.path.join(map_dir, fn)
+                break
+    if ext_map and os.path.isfile(ext_map):
+        print(f"[DeltaSim Blender v3.3] Loading external Space City 3D map: {ext_map}")
+        import_and_normalize_external_skin(ext_map, "External_SpaceCity_Map", col, target_h=48.0)
     else:
         # 1:1 Aerial-Textured Space City Terrain Ground
         mat_ground = make_ground_image_mat(base_map_img)
@@ -589,6 +592,53 @@ def ensure_map_and_platforms(map_data, models_dir, base_map_img):
                 sx, sy, _ = map_xy_to_blender(lms[sw_key]["x"], lms[sw_key]["y"], 0.0, px_per_m)
                 add_box(f"Platform_{sw_key}", (sx, sy, 3.3), (11.0, 9.0, 0.4), mat_steel, col)
 
+        # Iconic Delta Force: Space City Interior & Courtyard Setpieces!
+        mat_yellow_ind = make_mat("Mat_CentrifugeYellow", "#eab308", roughness=0.35, metallic=0.55)
+        mat_red_safe = make_mat("Mat_RedSafeBox", "#dc2626", roughness=0.32, metallic=0.65)
+        mat_gold_trim = make_mat("Mat_GoldTrim", "#fbbf24", roughness=0.22, metallic=0.85, emission=1.2)
+        mat_holo_blue = make_mat("Mat_HoloGlobe", "#38bdf8", roughness=0.1, emission=8.0, alpha=0.55)
+        mat_server_led = make_mat("Mat_ServerLED", "#06b6d4", roughness=0.2, emission=6.5)
+        mat_pool_water = make_mat("Mat_BuoyancyPool", "#0284c7", roughness=0.12, metallic=0.3, emission=1.8)
+        mat_green_smoke = make_mat("Mat_ExtractGreen", "#10b981", roughness=0.2, emission=7.5)
+
+        # A) Centrifuge Facility (`poi_centrifuge`): Twin Giant Yellow Industrial Centrifuge Rotors
+        if "poi_centrifuge" in lms:
+            cfx, cfy, _ = map_xy_to_blender(lms["poi_centrifuge"]["x"], lms["poi_centrifuge"]["y"], 0.0, px_per_m)
+            for off_x in (-3.6, 3.6):
+                add_cyl(f"Centrifuge_Rotor_{off_x}", (cfx + off_x, cfy, 2.2), 1.65, 3.8, mat_yellow_ind, col, vertices=20)
+                add_cyl(f"Centrifuge_Cap_{off_x}", (cfx + off_x, cfy, 4.25), 1.80, 0.35, mat_steel, col, vertices=20)
+
+        # B) Black Room (`poi_black`): 4 Rows of Haavk Supercomputer Server Racks with Glowing Cyan LEDs
+        if "poi_black" in lms:
+            bkx, bky, _ = map_xy_to_blender(lms["poi_black"]["x"], lms["poi_black"]["y"], 0.0, px_per_m)
+            for rx_i in (-3.2, -1.1, 1.1, 3.2):
+                add_box(f"BlackRoom_ServerRack_{rx_i}", (bkx + rx_i, bky, 1.35), (0.85, 4.2, 2.4), mat_bldg, col)
+                add_box(f"BlackRoom_ServerLED_{rx_i}", (bkx + rx_i, bky, 1.75), (0.90, 3.9, 0.18), mat_server_led, col)
+
+        # C) Buoyancy Lab (`poi_buoyancy`): Deep Circular Glowing Cyan Water Test Tank
+        if "poi_buoyancy" in lms:
+            byx, byy, _ = map_xy_to_blender(lms["poi_buoyancy"]["x"], lms["poi_buoyancy"]["y"], 0.0, px_per_m)
+            add_cyl("Buoyancy_TankRim", (byx, byy, 0.55), 4.4, 1.1, mat_steel, col, vertices=24)
+            add_cyl("Buoyancy_WaterCore", (byx, byy, 0.95), 3.9, 0.35, mat_pool_water, col, vertices=24)
+
+        # D) CEO 4F Penthouse (`poi_ceo`): Strategic Holographic Globe Table + Master Red Safe + Gold Haavk Monolith
+        if "poi_ceo" in lms:
+            cex, cey, _ = map_xy_to_blender(lms["poi_ceo"]["x"], lms["poi_ceo"]["y"], 0.0, px_per_m)
+            add_cyl("CEO_HoloTable", (cex, cey, 12.45), 1.8, 0.75, mat_bldg, col, vertices=20)
+            add_sphere("CEO_HoloGlobe", (cex, cey, 13.75), 1.15, mat_holo_blue, col)
+            add_box("CEO_RedMasterSafe", (cex - 3.6, cey + 3.2, 12.75), (1.2, 1.0, 1.45), mat_red_safe, col)
+            add_box("CEO_RedSafeDial", (cex - 3.6, cey + 2.66, 12.85), (0.35, 0.08, 0.35), mat_gold_trim, col)
+
+        # E) Iconic Red Safes & Yellow Weapon Crates in Blue Room, Garden & Central Control 2F + Green Heli Extract Flare
+        for safe_k, sz_z in [("poi_blue", 4.5), ("poi_garden", 0.15), ("poi_ctrl_in", 6.1)]:
+            if safe_k in lms:
+                sx_i, sy_i, _ = map_xy_to_blender(lms[safe_k]["x"], lms[safe_k]["y"], 0.0, px_per_m)
+                add_box(f"RedSafe_{safe_k}", (sx_i + 2.4, sy_i - 1.8, sz_z + 0.65), (1.05, 0.95, 1.3), mat_red_safe, col)
+                add_box(f"WeaponCrate_{safe_k}", (sx_i - 2.6, sy_i + 1.6, sz_z + 0.38), (1.65, 0.85, 0.65), mat_yellow_ind, col)
+        if "extract_heli" in lms:
+            hx_i, hy_i, _ = map_xy_to_blender(lms["extract_heli"]["x"], lms["extract_heli"]["y"], 0.0, px_per_m)
+            add_cyl("Heli_PadRing", (hx_i, hy_i, 0.08), 5.8, 0.08, mat_green_smoke, col, vertices=28)
+
         # Haavk Core Signal Jamming Perimeter Beacons
         jz = map_data.get("core_jam_zone")
         if jz:
@@ -705,32 +755,111 @@ def bind_glb_nla_state_machine(rig_info, state_samples):
             continue
 
 
+SKIN_KEYWORDS_BL = {
+    "deepseek_vyron":  ("deepseek_vyron", "vyron", "威龙", "凌霄"),
+    "claude_hackclaw": ("claude_hackclaw", "hackclaw", "骇爪", "麦晓雯", "水墨"),
+    "gemini_luna":     ("gemini_luna", "luna", "露娜", "黑天鹅"),
+    "gpt_dwolf":       ("gpt_dwolf", "dwolf", "红狼", "蚀金玫瑰"),
+    "qwen_uluru":      ("qwen_uluru", "uluru", "乌鲁鲁"),
+    "kimi_nox":        ("kimi_nox", "nox", "无名"),
+    "doubao_stinger":  ("doubao_stinger", "stinger", "蜂医"),
+    "boss_desmoulins": ("boss_desmoulins", "desmoulins", "德穆兰", "老太"),
+}
+
+
+def find_external_skin_file(aid, models_dir):
+    op_dir = os.path.join(models_dir, "operators")
+    if not os.path.isdir(op_dir):
+        return None
+    kws = SKIN_KEYWORDS_BL.get(aid, (aid.lower(),))
+    exts = (".glb", ".gltf", ".fbx", ".blend", ".obj")
+    for fn in sorted(os.listdir(op_dir)):
+        low = fn.lower()
+        if os.path.splitext(low)[1] in exts and any(k in low for k in kws):
+            return os.path.join(op_dir, fn)
+    return None
+
+
+def import_and_normalize_external_skin(skin_path, root_name, stage_col, target_h=1.80):
+    ext = os.path.splitext(skin_path)[1].lower()
+    before = set(bpy.data.objects)
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=skin_path)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=skin_path)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=skin_path)
+        else:
+            bpy.ops.import_scene.obj(filepath=skin_path)
+    elif ext == ".blend":
+        with bpy.data.libraries.load(skin_path, link=False) as (d_from, d_to):
+            d_to.objects = list(d_from.objects)
+        for o in d_to.objects:
+            if o is not None:
+                stage_col.objects.link(o)
+
+    new_objs = list(set(bpy.data.objects) - before)
+    root = bpy.data.objects.new(root_name, None)
+    stage_col.objects.link(root)
+    root["is_glb"] = True
+
+    wrap = bpy.data.objects.new(f"NormWrap_{root_name}", None)
+    stage_col.objects.link(wrap)
+    wrap.parent = root
+    for o in new_objs:
+        link_exclusively(o, stage_col)
+        if o.parent is None:
+            o.parent = wrap
+
+    bpy.context.view_layer.update()
+    meshes = [o for o in new_objs if o.type == "MESH"]
+    if meshes:
+        min_x = min_y = min_z = 1e9
+        max_x = max_y = max_z = -1e9
+        for m in meshes:
+            for c in m.bound_box:
+                wc = m.matrix_world @ mathutils.Vector(c)
+                min_x, max_x = min(min_x, wc.x), max(max_x, wc.x)
+                min_y, max_y = min(min_y, wc.y), max(max_y, wc.y)
+                min_z, max_z = min(min_z, wc.z), max(max_z, wc.z)
+        cur_h = max(1e-4, max_z - min_z)
+        sf = target_h / cur_h
+        cx, cy = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
+        wrap.scale = (sf, sf, sf)
+        wrap.location = (-cx * sf, -cy * sf, -min_z * sf)
+    return root, new_objs
+
+
 def build_articulated_operator_rig(ag_meta, models_dir, stage_col):
-    """Loads `models/operators/<id>.glb` if available; otherwise builds a 16-part articulated tactical rig."""
+    """
+    Loads external `.glb/.fbx/.blend/.obj` operator skin from `models/operators/` (auto-normalized to 1.80m);
+    when absent, builds signature stylized Delta Force Operator Hero Skins:
+      - 威龙「凌霄戍卫」(蓝白金航天胸甲 + 琥珀飞行面罩 + 冰蓝双联矢量喷气包)
+      - 骇爪「水墨云图」(银白斜刘海短发 + 黑金高领风衣兜帽 + 青金单目战术镜 + 水墨风衣下摆)
+      - 红狼「蚀金玫瑰」(黑金骷髅半面罩 + 暗红鎏金玫瑰肩甲 + 双腿黑金外骨骼 + 左臂三联手炮)
+      - 露娜「黑天鹅侦察」(金色高马尾 + 战术耳机 + 暗紫侦察披肩 + 背挎反曲复合弓)
+      - 乌鲁鲁「荒漠重装」(浓密络腮胡下颌 + 墨绿重型防爆盔 + 宽厚防爆护肩 + 右肩巡飞弹发射筒)
+      - 无名「暗影潜袭」(哑光黑幽灵全面罩 + 猩红双目微光 + 潜行披风领 + 肩挂旋刃无人机)
+      - 蜂医「战地白衣」(白绿医疗十字头盔 + 透明面罩 + 荧光绿激素枪套 + 悬浮十字医疗无人机)
+      - 哈夫克卫队 (极地白企业护甲 + 紫色护目镜 + 防暴盾/喷火燃料罐/RPG火箭筒)
+    """
     aid = ag_meta["id"]
     existing = bpy.data.objects.get(f"AgentRoot_{aid}")
     if existing:
         return {"id": aid, "root": existing, "is_glb": existing.get("is_glb", False)}
 
-    # Build combat VFX emitters attached to every operator (both GLB and procedural!)
     mat_flash = make_mat(f"Mat_MuzzleFlash_{aid}", "#fb923c", roughness=0.1, emission=18.0)
     mat_tracer = make_mat(f"Mat_Tracer_{aid}", "#fde047", roughness=0.1, emission=22.0)
 
-    glb_path = os.path.join(models_dir, "operators", f"{aid}.glb")
-    if os.path.isfile(glb_path):
-        print(f"[DeltaSim Blender v3.0] Loading rigged operator GLB: {glb_path}")
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=glb_path)
-        new_objs = list(set(bpy.data.objects) - before)
-        root = bpy.data.objects.new(f"AgentRoot_{aid}", None)
-        stage_col.objects.link(root)
-        root["is_glb"] = True
-        for o in new_objs:
-            link_exclusively(o, stage_col)
-            if o.parent is None:
-                o.parent = root
+    skin_file = find_external_skin_file(aid, models_dir)
+    if skin_file:
+        print(f"[DeltaSim Blender v3.3] Loading external operator skin: {skin_file}")
+        root, new_objs = import_and_normalize_external_skin(skin_file, f"AgentRoot_{aid}", stage_col, 1.80)
         arm, amap = discover_glb_armature_and_actions(new_objs)
         flash = add_cone(f"MuzzleFlash_{aid}", (0.12, 0.75, 1.32), 0.14, 0.01, 0.42, mat_flash, stage_col, rot=(-math.pi / 2, 0, 0), parent=root)
+        flash.scale = (0.001, 0.001, 0.001)
+        flash.hide_render = True
         flash_ld = bpy.data.lights.new(f"MuzzleLightData_{aid}", type="POINT")
         flash_ld.color = (1.0, 0.62, 0.2)
         flash_ld.energy = 0.0
@@ -739,54 +868,173 @@ def build_articulated_operator_rig(ag_meta, models_dir, stage_col):
         flash_l.location = (0.12, 0.85, 1.32)
         stage_col.objects.link(flash_l)
         tracer = add_cyl(f"TracerBolt_{aid}", (0, 0, -50), 0.035, 2.4, mat_tracer, stage_col, rot=(math.pi / 2, 0, 0))
-        return {
-            "id": aid, "root": root, "is_glb": True,
-            "armature": arm, "actions": amap,
-            "flash": flash, "flash_light": flash_l, "tracer": tracer,
-        }
+        return {"id": aid, "root": root, "is_glb": True, "armature": arm, "actions": amap, "flash": flash, "flash_light": flash_l, "tracer": tracer}
 
-    col_accent = make_mat(f"Mat_Accent_{aid}", ag_meta.get("color", "#38bdf8"), roughness=0.35, metallic=0.45, emission=0.8)
-    col_vest = make_mat(f"Mat_Vest_{aid}", "#1e293b", roughness=0.65, metallic=0.25)
-    col_dark = make_mat("Mat_TacSuit", "#0f172a", roughness=0.75, metallic=0.12)
-    col_gun = make_mat("Mat_WeaponAlloy", "#111827", roughness=0.32, metallic=0.78)
+    op_name = ag_meta.get("operator", "")
+    is_haavk = aid.startswith("hv_") or "哈夫克" in op_name
+    mat_skin = make_mat("Mat_HumanSkin", "#d6a78a", roughness=0.62, metallic=0.02)
+    mat_gold = make_mat("Mat_HeroGold", "#eab308", roughness=0.24, metallic=0.88)
+    mat_gun = make_mat("Mat_WeaponSteel", "#1e293b", roughness=0.30, metallic=0.82)
+    mat_dark = make_mat("Mat_TacCharcoal", "#111827", roughness=0.72, metallic=0.18)
+
+    # Per-Operator Signature Skin Palettes!
+    if "威龙" in op_name or "vyron" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#1e3a8a", roughness=0.52, metallic=0.32)   # 凌霄戍卫深空蓝
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#f1f5f9", roughness=0.28, metallic=0.55) # 航天珠光白胸甲
+        trim_mat = mat_gold
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#f59e0b", roughness=0.12, metallic=0.8, emission=2.2)
+    elif "骇爪" in op_name or "hackclaw" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#0f172a", roughness=0.62, metallic=0.18)   # 水墨玄黑风衣
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#e2e8f0", roughness=0.45, metallic=0.22) # 云图素白内衬
+        trim_mat = mat_gold
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#38bdf8", roughness=0.1, emission=4.5)
+    elif "红狼" in op_name or "dwolf" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#18181b", roughness=0.48, metallic=0.42)   # 蚀金玫瑰碳黑
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#991b1b", roughness=0.34, metallic=0.58) # 暗红玫瑰胸肩甲
+        trim_mat = mat_gold
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#ef4444", roughness=0.15, emission=3.8)
+    elif "露娜" in op_name or "luna" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#1e1b4b", roughness=0.58, metallic=0.22)
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#4c1d95", roughness=0.42, metallic=0.38)
+        trim_mat = make_mat(f"Mat_Trim_{aid}", "#c084fc", roughness=0.3, emission=1.5)
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#e879f9", roughness=0.15, emission=3.0)
+    elif "乌鲁鲁" in op_name or "uluru" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#3f3f46", roughness=0.75, metallic=0.15)
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#365314", roughness=0.55, metallic=0.35) # 荒漠重装军绿
+        trim_mat = make_mat(f"Mat_Trim_{aid}", "#d97706", roughness=0.4, metallic=0.5)
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#10b981", roughness=0.2, emission=1.8)
+    elif "无名" in op_name or "nox" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#09090b", roughness=0.45, metallic=0.48)
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#18181b", roughness=0.35, metallic=0.62)
+        trim_mat = make_mat(f"Mat_Trim_{aid}", "#be123c", roughness=0.25, emission=2.2)
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#f43f5e", roughness=0.1, emission=5.0)
+    elif "蜂医" in op_name or "stinger" in aid:
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#134e4a", roughness=0.58, metallic=0.20)
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#f8fafc", roughness=0.35, metallic=0.25) # 战地白衣医疗甲
+        trim_mat = make_mat(f"Mat_Trim_{aid}", "#10b981", roughness=0.25, emission=2.5)
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#34d399", roughness=0.12, emission=2.8)
+    else:
+        # Haavk Corporate Guard Squad (Arctic White + Haavk Violet Visor!)
+        suit_mat = make_mat(f"Mat_Suit_{aid}", "#334155", roughness=0.65, metallic=0.22)
+        armor_mat = make_mat(f"Mat_Armor_{aid}", "#e2e8f0", roughness=0.38, metallic=0.42)
+        trim_mat = make_mat(f"Mat_Trim_{aid}", "#a855f7", roughness=0.25, emission=2.0)
+        visor_mat = make_mat(f"Mat_Visor_{aid}", "#c084fc", roughness=0.1, emission=4.2)
 
     root = bpy.data.objects.new(f"AgentRoot_{aid}", None)
     stage_col.objects.link(root)
 
-    hips = add_box(f"Hips_{aid}", (0, 0, 0.88), (0.36, 0.24, 0.16), col_dark, stage_col, parent=root)
-    torso = add_box(f"Torso_{aid}", (0, 0, 0.34), (0.44, 0.27, 0.52), col_vest, stage_col, parent=hips)
-    add_box(f"PlateCarrier_{aid}", (0, 0.03, 0.02), (0.38, 0.29, 0.38), col_accent, stage_col, parent=torso)
-    pack = add_box(f"Backpack_{aid}", (0, -0.20, 0.04), (0.34, 0.18, 0.42), col_dark, stage_col, parent=torso)
+    # Articulated Hips + Tactical Belt & Holster
+    hips = add_box(f"Hips_{aid}", (0, 0, 0.88), (0.35, 0.23, 0.15), suit_mat, stage_col, parent=root)
+    add_box(f"TacBelt_{aid}", (0, 0, 0.06), (0.38, 0.26, 0.06), trim_mat, stage_col, parent=hips)
 
-    # Operator-specific signature 3D silhouette gear
-    op_name = ag_meta.get("operator", "")
-    if "威龙" in op_name or "vyron" in aid:
-        add_cyl(f"JetpackL_{aid}", (-0.12, -0.28, 0.04), 0.065, 0.38, col_accent, stage_col, parent=torso)
-        add_cyl(f"JetpackR_{aid}", (0.12, -0.28, 0.04), 0.065, 0.38, col_accent, stage_col, parent=torso)
+    # Sculpted Upper Torso + Layered Plate Carrier + Mag Pouches + Shoulder Pauldrons
+    torso = add_box(f"Torso_{aid}", (0, 0, 0.33), (0.41, 0.25, 0.50), suit_mat, stage_col, parent=hips)
+    add_box(f"ChestRig_{aid}", (0, 0.025, 0.03), (0.37, 0.27, 0.35), armor_mat, stage_col, parent=torso)
+    add_box(f"ChestTrim_{aid}", (0, 0.165, 0.11), (0.28, 0.02, 0.08), trim_mat, stage_col, parent=torso)
+    for mp_x in (-0.11, 0.0, 0.11):
+        add_box(f"MagPouch_{aid}_{mp_x}", (mp_x, 0.165, -0.05), (0.075, 0.045, 0.12), mat_dark, stage_col, parent=torso)
+    add_box(f"PauldronL_{aid}", (-0.25, 0, 0.18), (0.12, 0.22, 0.14), armor_mat, stage_col, rot=(0, -0.22, 0), parent=torso)
+    add_box(f"PauldronR_{aid}", ( 0.25, 0, 0.18), (0.12, 0.22, 0.14), armor_mat, stage_col, rot=(0,  0.22, 0), parent=torso)
+    pack = add_box(f"Backpack_{aid}", (0, -0.19, 0.03), (0.31, 0.16, 0.39), mat_dark, stage_col, parent=torso)
+
+    # Sculpted Head (Flesh Face/Jaw + Operator Signature Hair/Hood/Mask/Helmet!)
+    head = add_sphere(f"Head_{aid}", (0, 0, 0.41), 0.135, mat_skin, stage_col, parent=torso)
+    add_cyl(f"Neck_{aid}", (0, 0, 0.28), 0.065, 0.10, mat_skin, stage_col, parent=torso)
+
+    # Operator-Specific Iconic Skin Features!
+    if "骇爪" in op_name or "hackclaw" in aid:
+        # 水墨云图：银白斜刘海短发 + 玄黑高领风衣兜帽 + 青金单目战术镜 + 水墨风衣下摆
+        mat_silver_hair = make_mat("Mat_HackclawHair", "#f1f5f9", roughness=0.38, metallic=0.12)
+        add_sphere(f"Hood_{aid}", (0, -0.02, 0.03), 0.158, suit_mat, stage_col, parent=head)
+        add_box(f"SilverBangs_{aid}", (-0.03, 0.11, 0.05), (0.17, 0.07, 0.09), mat_silver_hair, stage_col, rot=(0, 0.22, 0), parent=head)
+        add_box(f"MonoEye_{aid}", (0.05, 0.135, 0.01), (0.10, 0.035, 0.045), visor_mat, stage_col, parent=head)
+        add_box(f"CoatSkirtL_{aid}", (-0.15, -0.03, -0.22), (0.16, 0.25, 0.42), suit_mat, stage_col, rot=(0.08, -0.1, 0), parent=hips)
+        add_box(f"CoatSkirtR_{aid}", ( 0.15, -0.03, -0.22), (0.16, 0.25, 0.42), armor_mat, stage_col, rot=(0.08,  0.1, 0), parent=hips)
+        add_box(f"DataKnife_{aid}", (0.21, 0.04, -0.02), (0.03, 0.18, 0.05), trim_mat, stage_col, rot=(0.4, 0, 0), parent=hips)
+    elif "红狼" in op_name or "dwolf" in aid:
+        # 蚀金玫瑰：黑金骷髅半面罩 + 战术盔 + 双腿黑金液压外骨骼 + 左臂三联手炮
+        add_sphere(f"TacHelm_{aid}", (0, -0.01, 0.04), 0.152, suit_mat, stage_col, parent=head)
+        add_box(f"GoldSkullMask_{aid}", (0, 0.115, -0.03), (0.17, 0.08, 0.11), mat_dark, stage_col, parent=head)
+        add_box(f"RoseGoldTrim_{aid}", (0, 0.15, -0.03), (0.15, 0.02, 0.035), mat_gold, stage_col, parent=head)
+        add_box(f"Visor_{aid}", (0, 0.135, 0.03), (0.19, 0.04, 0.045), visor_mat, stage_col, parent=head)
+    elif "威龙" in op_name or "vyron" in aid:
+        # 凌霄戍卫：蓝白金飞行头盔 + 琥珀金面罩 + 双联矢量喷气推进器 + 冰蓝尾焰喷口
+        mat_jet_glow = make_mat("Mat_VyronJet", "#38bdf8", roughness=0.1, emission=8.0)
+        add_sphere(f"FlightHelm_{aid}", (0, -0.01, 0.03), 0.155, armor_mat, stage_col, parent=head)
+        add_box(f"AmberVisor_{aid}", (0, 0.125, 0.015), (0.21, 0.06, 0.085), visor_mat, stage_col, parent=head)
+        for jx in (-0.12, 0.12):
+            add_cyl(f"JetThruster_{aid}_{jx}", (jx, -0.27, 0.05), 0.068, 0.40, armor_mat, stage_col, rot=(0.14, 0, 0), parent=torso)
+            add_cone(f"JetNozzle_{aid}_{jx}", (jx, -0.30, -0.16), 0.058, 0.025, 0.10, mat_jet_glow, stage_col, parent=torso)
+    elif "露娜" in op_name or "luna" in aid:
+        # 金色高马尾 + 降噪战术耳机 + 背挎反曲复合弓
+        mat_blonde = make_mat("Mat_LunaBlonde", "#facc15", roughness=0.42, metallic=0.10)
+        add_sphere(f"HairCap_{aid}", (0, -0.01, 0.04), 0.148, mat_blonde, stage_col, parent=head)
+        add_cone(f"Ponytail_{aid}", (0, -0.17, -0.03), 0.065, 0.015, 0.28, mat_blonde, stage_col, rot=(0.65, 0, 0), parent=head)
+        add_box(f"HeadsetL_{aid}", (-0.14, 0, 0.01), (0.04, 0.09, 0.10), mat_dark, stage_col, parent=head)
+        add_box(f"HeadsetR_{aid}", ( 0.14, 0, 0.01), (0.04, 0.09, 0.10), mat_dark, stage_col, parent=head)
+        add_box(f"CompoundBow_{aid}", (-0.06, -0.28, 0.10), (0.04, 0.05, 0.98), trim_mat, stage_col, rot=(0, 0.35, 0), parent=torso)
     elif "乌鲁鲁" in op_name or "uluru" in aid:
-        add_cyl(f"LoiterTube_{aid}", (0.20, -0.24, 0.22), 0.075, 0.62, col_gun, stage_col, rot=(0.25, 0, 0), parent=torso)
+        # 荒漠重装：重型防爆半盔 + 浓密棕黑络腮胡 + 肩扛巡飞弹筒
+        mat_beard = make_mat("Mat_UluruBeard", "#27272a", roughness=0.85)
+        add_sphere(f"AltynHelm_{aid}", (0, -0.01, 0.05), 0.162, armor_mat, stage_col, parent=head)
+        add_box(f"FullBeard_{aid}", (0, 0.095, -0.065), (0.16, 0.09, 0.10), mat_beard, stage_col, parent=head)
+        add_cyl(f"LoiterLauncher_{aid}", (0.21, -0.24, 0.20), 0.078, 0.66, trim_mat, stage_col, rot=(0.22, 0, 0), parent=torso)
+    elif "无名" in op_name or "nox" in aid:
+        # 暗影潜袭：哑光黑幽灵全面罩 + 猩红双目发光点
+        add_sphere(f"GhostMask_{aid}", (0, 0.01, 0.01), 0.150, suit_mat, stage_col, parent=head)
+        add_sphere(f"RedEyeL_{aid}", (-0.045, 0.14, 0.02), 0.018, visor_mat, stage_col, parent=head)
+        add_sphere(f"RedEyeR_{aid}", ( 0.045, 0.14, 0.02), 0.018, visor_mat, stage_col, parent=head)
+    elif "蜂医" in op_name or "stinger" in aid:
+        # 战地白衣：白绿医疗头盔 + 悬浮十字医疗无人机
+        add_sphere(f"MedHelm_{aid}", (0, -0.01, 0.04), 0.154, armor_mat, stage_col, parent=head)
+        add_box(f"MedCross_{aid}", (0, 0.145, 0.08), (0.07, 0.02, 0.07), trim_mat, stage_col, parent=head)
+        add_box(f"MedVisor_{aid}", (0, 0.13, 0.01), (0.20, 0.04, 0.07), visor_mat, stage_col, parent=head)
+        add_cyl(f"MedDrone_{aid}", (-0.34, -0.10, 0.42), 0.14, 0.06, trim_mat, stage_col, parent=torso)
+    else:
+        # Haavk Soldier Helmet & Glowing Violet Visor + Role Gear!
+        add_sphere(f"HaavkHelm_{aid}", (0, -0.01, 0.03), 0.154, armor_mat, stage_col, parent=head)
+        add_box(f"HaavkVisor_{aid}", (0, 0.13, 0.015), (0.20, 0.05, 0.065), visor_mat, stage_col, parent=head)
+        if "喷火" in op_name or "asc_wave_0" in aid:
+            mat_fuel = make_mat("Mat_FlamerTank", "#ea580c", roughness=0.35, metallic=0.55)
+            add_cyl(f"FuelTankL_{aid}", (-0.10, -0.26, 0.05), 0.08, 0.42, mat_fuel, stage_col, parent=torso)
+            add_cyl(f"FuelTankR_{aid}", ( 0.10, -0.26, 0.05), 0.08, 0.42, mat_fuel, stage_col, parent=torso)
+        elif "火箭" in op_name or "bridge" in aid:
+            add_cyl(f"RpgTube_{aid}", (0.20, -0.22, 0.18), 0.065, 0.78, mat_gun, stage_col, rot=(0.3, 0, 0), parent=torso)
 
-    head = add_sphere(f"Helmet_{aid}", (0, 0, 0.42), 0.155, col_dark, stage_col, parent=torso)
-    add_box(f"Visor_{aid}", (0, 0.13, 0.01), (0.22, 0.06, 0.075), col_accent, stage_col, parent=head)
+    # 2-Segment Arms + Sculpted Tactical Rifle (Receiver + Stock + Curved Mag + Barrel + Suppressor + Holo Sight!)
+    r_arm = add_box(f"RightArm_{aid}", (0.26, 0.13, 0.13), (0.11, 0.40, 0.11), suit_mat, stage_col, parent=torso)
+    l_arm = add_box(f"LeftArm_{aid}", (-0.23, 0.17, 0.12), (0.10, 0.38, 0.10), suit_mat, stage_col, parent=torso)
+    if is_haavk and ("盾" in op_name or "garden" in aid or "blue_1f" in aid):
+        add_box(f"RiotShield_{aid}", (-0.12, 0.25, -0.10), (0.56, 0.06, 1.12), mat_dark, stage_col, parent=l_arm)
+        add_box(f"ShieldGlass_{aid}", (-0.12, 0.27, 0.22), (0.38, 0.07, 0.16), visor_mat, stage_col, parent=l_arm)
 
-    r_arm = add_box(f"RightArm_{aid}", (0.27, 0.14, 0.14), (0.12, 0.42, 0.12), col_dark, stage_col, parent=torso)
-    l_arm = add_box(f"LeftArm_{aid}", (-0.23, 0.18, 0.13), (0.11, 0.40, 0.11), col_dark, stage_col, parent=torso)
-    gun = add_box(f"Weapon_{aid}", (0.0, 0.36, 0.02), (0.07, 0.82, 0.14), col_gun, stage_col, parent=r_arm)
-    add_cyl(f"Optic_{aid}", (0.0, 0.05, 0.11), 0.028, 0.22, col_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=gun)
+    gun = add_box(f"WeaponReceiver_{aid}", (0.0, 0.30, 0.02), (0.06, 0.44, 0.11), mat_gun, stage_col, parent=r_arm)
+    add_box(f"WeaponStock_{aid}", (0.0, -0.02, 0.01), (0.05, 0.22, 0.10), mat_dark, stage_col, parent=gun)
+    add_box(f"WeaponMag_{aid}", (0.0, 0.08, -0.11), (0.045, 0.08, 0.18), trim_mat if "红狼" in op_name else mat_dark, stage_col, rot=(0.24, 0, 0), parent=gun)
+    add_cyl(f"WeaponBarrel_{aid}", (0.0, 0.42, 0.03), 0.018, 0.44, mat_gun, stage_col, rot=(math.pi / 2, 0, 0), parent=gun)
+    add_box(f"WeaponHolo_{aid}", (0.0, 0.06, 0.09), (0.052, 0.09, 0.065), mat_dark, stage_col, parent=gun)
 
-    flash = add_cone(f"MuzzleFlash_{aid}", (0.0, 0.62, 0.02), 0.14, 0.01, 0.44, mat_flash, stage_col, rot=(-math.pi / 2, 0, 0), parent=gun)
+    flash = add_cone(f"MuzzleFlash_{aid}", (0.0, 0.68, 0.03), 0.14, 0.01, 0.44, mat_flash, stage_col, rot=(-math.pi / 2, 0, 0), parent=gun)
+    flash.scale = (0.001, 0.001, 0.001)
+    flash.hide_render = True
     flash_ld = bpy.data.lights.new(f"MuzzleLightData_{aid}", type="POINT")
     flash_ld.color = (1.0, 0.62, 0.2)
     flash_ld.energy = 0.0
     flash_l = bpy.data.objects.new(f"MuzzleLight_{aid}", flash_ld)
     flash_l.parent = gun
-    flash_l.location = (0.0, 0.70, 0.02)
+    flash_l.location = (0.0, 0.74, 0.03)
     stage_col.objects.link(flash_l)
 
-    l_leg = add_box(f"LeftLeg_{aid}", (-0.12, 0, -0.44), (0.14, 0.15, 0.78), col_dark, stage_col, parent=hips)
-    r_leg = add_box(f"RightLeg_{aid}", (0.12, 0, -0.44), (0.14, 0.15, 0.78), col_dark, stage_col, parent=hips)
-    tracer = add_cyl(f"TracerBolt_{aid}", (0, 0, -50), 0.035, 2.4, mat_tracer, stage_col, rot=(math.pi / 2, 0, 0))
+    # Articulated Legs + Knee Pads + Boots (+ D-Wolf Gold Exoskeleton Struts!)
+    l_leg = add_box(f"LeftLeg_{aid}", (-0.115, 0, -0.43), (0.135, 0.145, 0.76), suit_mat, stage_col, parent=hips)
+    r_leg = add_box(f"RightLeg_{aid}", ( 0.115, 0, -0.43), (0.135, 0.145, 0.76), suit_mat, stage_col, parent=hips)
+    add_box(f"KneePadL_{aid}", (0, 0.08, 0.04), (0.14, 0.04, 0.11), armor_mat, stage_col, parent=l_leg)
+    add_box(f"KneePadR_{aid}", (0, 0.08, 0.04), (0.14, 0.04, 0.11), armor_mat, stage_col, parent=r_leg)
+    if "红狼" in op_name or "dwolf" in aid:
+        add_box(f"ExoStrutL_{aid}", (-0.08, 0, 0.02), (0.03, 0.06, 0.72), mat_gold, stage_col, parent=l_leg)
+        add_box(f"ExoStrutR_{aid}", ( 0.08, 0, 0.02), (0.03, 0.06, 0.72), mat_gold, stage_col, parent=r_leg)
 
+    tracer = add_cyl(f"TracerBolt_{aid}", (0, 0, -50), 0.035, 2.4, mat_tracer, stage_col, rot=(math.pi / 2, 0, 0))
     return {
         "id": aid, "root": root, "is_glb": False,
         "hips": hips, "torso": torso, "l_leg": l_leg, "r_leg": r_leg,
@@ -796,28 +1044,31 @@ def build_articulated_operator_rig(ag_meta, models_dir, stage_col):
 
 
 def build_boss_and_vfx_pool(stage_col, models_dir):
-    """Creates reusable Boss Desmoulins + 2 Shielded Tanks + Combat/Skill 3D VFX objects."""
+    """Creates Boss Desmoulins (Crimson Beret + Silver Bun + Black-Gold Haavk Director Trenchcoat + M700) + 2 Shielded Tanks + VFX."""
     pool = {}
-    mat_boss = make_mat("Mat_BossDesmoulins", "#dc2626", roughness=0.4, metallic=0.4, emission=1.2)
+    mat_coat = make_mat("Mat_BossCoat", "#111827", roughness=0.45, metallic=0.28)
+    mat_crimson = make_mat("Mat_BossBeret", "#b91c1c", roughness=0.42, metallic=0.15)
+    mat_gold = make_mat("Mat_BossGold", "#eab308", roughness=0.25, metallic=0.85)
+    mat_skin = make_mat("Mat_HumanSkin", "#d6a78a", roughness=0.62, metallic=0.02)
+    mat_hair = make_mat("Mat_BossSilverHair", "#cbd5e1", roughness=0.45)
     mat_laser = make_mat("Mat_SniperLaser", "#ef4444", roughness=0.1, emission=25.0)
     mat_tank = make_mat("Mat_BattleTank", "#334155", roughness=0.45, metallic=0.75)
     mat_shield = make_mat("Mat_TankImmuneShield", "#f59e0b", roughness=0.15, emission=3.0, alpha=0.28)
 
-    boss_glb = os.path.join(models_dir, "operators", "boss_desmoulins.glb")
-    if os.path.isfile(boss_glb):
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=boss_glb)
-        boss_root = bpy.data.objects.new("Boss_Desmoulins", None)
-        stage_col.objects.link(boss_root)
-        for o in set(bpy.data.objects) - before:
-            link_exclusively(o, stage_col)
-            if o.parent is None:
-                o.parent = boss_root
+    boss_skin = find_external_skin_file("boss_desmoulins", models_dir)
+    if boss_skin:
+        boss_root, _ = import_and_normalize_external_skin(boss_skin, "Boss_Desmoulins", stage_col, 1.78)
     else:
         boss_root = bpy.data.objects.new("Boss_Desmoulins", None)
         stage_col.objects.link(boss_root)
-        add_box("Boss_Torso", (0, 0, 1.05), (0.44, 0.28, 0.85), mat_boss, stage_col, parent=boss_root)
-        add_sphere("Boss_BeretHead", (0, 0, 1.65), 0.16, mat_boss, stage_col, parent=boss_root)
+        add_box("Boss_TrenchcoatLower", (0, 0, 0.55), (0.44, 0.30, 0.85), mat_coat, stage_col, parent=boss_root)
+        add_box("Boss_DirectorJacket", (0, 0, 1.18), (0.40, 0.25, 0.52), mat_coat, stage_col, parent=boss_root)
+        add_box("Boss_GoldEpauletL", (-0.21, 0, 1.42), (0.11, 0.18, 0.05), mat_gold, stage_col, parent=boss_root)
+        add_box("Boss_GoldEpauletR", ( 0.21, 0, 1.42), (0.11, 0.18, 0.05), mat_gold, stage_col, parent=boss_root)
+        add_sphere("Boss_Head", (0, 0, 1.58), 0.13, mat_skin, stage_col, parent=boss_root)
+        add_sphere("Boss_SilverBun", (0, -0.11, 1.56), 0.075, mat_hair, stage_col, parent=boss_root)
+        add_cyl("Boss_CrimsonBeret", (0.02, 0.01, 1.68), 0.15, 0.06, mat_crimson, stage_col, rot=(0.12, 0.18, 0), parent=boss_root)
+        add_cyl("Boss_M700_Rifle", (0.18, 0.38, 1.24), 0.024, 1.12, mat_gold, stage_col, rot=(math.pi / 2, 0, 0), parent=boss_root)
     pool["boss"] = boss_root
     pool["boss_laser"] = add_cyl("Boss_M700_Laser", (0, 0, -50), 0.022, 1.0, mat_laser, stage_col)
 
@@ -830,7 +1081,6 @@ def build_boss_and_vfx_pool(stage_col, models_dir):
         add_sphere(f"TankShield_{ti}", (0, 0, 0.9), 2.1, mat_shield, stage_col, parent=tr)
         pool["tanks"].append(tr)
 
-    # Skill VFX Objects: Uluru Cement Wall, Blast Fireball + Light, Luna Volt Dome, Hackclaw Scan Ring + 2 Red Beams, Loitering Missile, 3 Volumetric Smoke Puffs
     mat_cement = make_mat("Mat_UluruCement", "#94a3b8", roughness=0.92, metallic=0.05, noise_bump=0.35)
     mat_blast = make_mat("Mat_BlastFireball", "#f97316", roughness=0.1, emission=28.0, alpha=0.85)
     mat_volt = make_mat("Mat_LunaVoltDome", "#22d3ee", roughness=0.1, emission=14.0, alpha=0.32)
@@ -1055,7 +1305,9 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
 
                 # Muzzle Flash + Dynamic Light + Emissive Bullet Tracer keyframes
                 fl_on = firing and (int(sim_t * 24) % 2 == 0)
+                rig["flash"].hide_render = not fl_on
                 rig["flash"].scale = (1.0, 1.0, 1.0) if fl_on else (0.001, 0.001, 0.001)
+                rig["flash"].keyframe_insert(data_path="hide_render", frame=f)
                 rig["flash"].keyframe_insert(data_path="scale", frame=f)
                 rig["flash_light"].data.energy = 160.0 if fl_on else 0.0
                 rig["flash_light"].data.keyframe_insert(data_path="energy", frame=f)

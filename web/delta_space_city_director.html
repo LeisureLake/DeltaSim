@@ -5632,7 +5632,61 @@
         mapGroup.add(heliRing);
       }
 
-      // 3d. Haavk Core Signal Jamming Perimeter Laser Boundary
+      // 3c-2. Iconic Delta Force Space City Setpieces (Centrifuge Giant Yellow Rotors, Black Room Server Racks, Buoyancy Water Pit, CEO 4F Holo Globe & Red Safes!)
+      var yellowIndMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.55, roughness: 0.35 });
+      var redSafeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.60, roughness: 0.32 });
+      var holoBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.72 });
+      var serverLedMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4 });
+      var poolWaterMat = new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.80 });
+
+      if (MAP_DATA.landmarks.poi_centrifuge) {
+        var cfP = to3D(MAP_DATA.landmarks.poi_centrifuge.x, MAP_DATA.landmarks.poi_centrifuge.y);
+        [-3.6, 3.6].forEach(function(ox) {
+          var rot = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 3.8, 18), yellowIndMat);
+          rot.position.set(cfP.x + ox, 2.0, cfP.z);
+          mapGroup.add(rot);
+        });
+      }
+      if (MAP_DATA.landmarks.poi_black) {
+        var bkP = to3D(MAP_DATA.landmarks.poi_black.x, MAP_DATA.landmarks.poi_black.y);
+        [-3.2, -1.1, 1.1, 3.2].forEach(function(ox) {
+          var rack = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.4, 4.0), pillarMat);
+          rack.position.set(bkP.x + ox, 1.3, bkP.z);
+          var led = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.16, 3.8), serverLedMat);
+          led.position.set(bkP.x + ox, 1.8, bkP.z);
+          mapGroup.add(rack); mapGroup.add(led);
+        });
+      }
+      if (MAP_DATA.landmarks.poi_buoyancy) {
+        var byP = to3D(MAP_DATA.landmarks.poi_buoyancy.x, MAP_DATA.landmarks.poi_buoyancy.y);
+        var poolRim = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.3, 1.0, 24), steelMat);
+        poolRim.position.set(byP.x, 0.55, byP.z);
+        var poolCore = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 1.08, 24), poolWaterMat);
+        poolCore.position.set(byP.x, 0.58, byP.z);
+        mapGroup.add(poolRim); mapGroup.add(poolCore);
+      }
+      if (MAP_DATA.landmarks.poi_ceo) {
+        var ceP = to3D(MAP_DATA.landmarks.poi_ceo.x, MAP_DATA.landmarks.poi_ceo.y);
+        var hTbl = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.75, 18), pillarMat);
+        hTbl.position.set(ceP.x, 12.45, ceP.z);
+        var hGlb = new THREE.Mesh(new THREE.SphereGeometry(1.15, 14, 12), holoBlueMat);
+        hGlb.position.set(ceP.x, 13.8, ceP.z);
+        var rSafe = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.45, 1.0), redSafeMat);
+        rSafe.position.set(ceP.x - 3.6, 12.8, ceP.z + 3.2);
+        mapGroup.add(hTbl); mapGroup.add(hGlb); mapGroup.add(rSafe);
+      }
+      [["poi_blue", 4.5], ["poi_garden", 0.15], ["poi_ctrl_in", 6.1]].forEach(function(sk) {
+        var lm = MAP_DATA.landmarks[sk[0]];
+        if (!lm) return;
+        var sp = to3D(lm.x, lm.y);
+        var sf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.3, 0.95), redSafeMat);
+        sf.position.set(sp.x + 2.4, sk[1] + 0.65, sp.z - 1.8);
+        var wc = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.65, 0.85), yellowIndMat);
+        wc.position.set(sp.x - 2.5, sk[1] + 0.35, sp.z + 1.6);
+        mapGroup.add(sf); mapGroup.add(wc);
+      });
+
+            // 3d. Haavk Core Signal Jamming Perimeter Laser Boundary
       if (MAP_DATA.core_jam_zone) {
         var jz = MAP_DATA.core_jam_zone;
         var jp1 = to3D(jz.x1, jz.y1), jp2 = to3D(jz.x2, jz.y2);
@@ -6359,10 +6413,10 @@
             // Match operator by filename keyword or apply to currently selected operator!
             var matchedId = APP.selectedAgentId;
             var kwMap = {
-              "vyron": "deepseek_vyron", "威龙": "deepseek_vyron",
-              "hackclaw": "claude_hackclaw", "骇爪": "claude_hackclaw",
-              "luna": "gemini_luna", "露娜": "gemini_luna",
-              "dwolf": "gpt_dwolf", "红狼": "gpt_dwolf",
+              "vyron": "deepseek_vyron", "威龙": "deepseek_vyron", "凌霄": "deepseek_vyron",
+              "hackclaw": "claude_hackclaw", "骇爪": "claude_hackclaw", "麦晓雯": "claude_hackclaw", "水墨": "claude_hackclaw",
+              "luna": "gemini_luna", "露娜": "gemini_luna", "黑天鹅": "gemini_luna",
+              "dwolf": "gpt_dwolf", "红狼": "gpt_dwolf", "蚀金玫瑰": "gpt_dwolf",
               "uluru": "qwen_uluru", "乌鲁鲁": "qwen_uluru",
               "nox": "kimi_nox", "无名": "kimi_nox",
               "stinger": "doubao_stinger", "蜂医": "doubao_stinger"
@@ -6370,8 +6424,20 @@
             Object.keys(kwMap).forEach(function(k) { if (low.indexOf(k) >= 0) matchedId = kwMap[k]; });
             var rig = APP.three.agentRigs[matchedId];
             if (rig) {
+              // Auto-normalize external skin height to 1.80m and plant feet at y=0!
+              var box = new THREE.Box3().setFromObject(gltf.scene);
+              var sz = new THREE.Vector3(), ctr = new THREE.Vector3();
+              box.getSize(sz); box.getCenter(ctr);
+              if (sz.y > 0.001) {
+                var sf = 1.80 / sz.y;
+                gltf.scene.scale.multiplyScalar(sf);
+                box.setFromObject(gltf.scene);
+                box.getCenter(ctr);
+                gltf.scene.position.set(-ctr.x, -box.min.y, -ctr.z);
+              }
               rig.root.clear();
               rig.root.add(gltf.scene);
+              if (rig.badge) { rig.badge.position.set(0, 2.45, 0); rig.root.add(rig.badge); }
               if (gltf.animations && gltf.animations.length > 0) {
                 rig.mixer = new THREE.AnimationMixer(gltf.scene);
                 rig.mixer.clipAction(gltf.animations[0]).play();
