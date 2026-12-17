@@ -133,6 +133,13 @@ class SpaceCityNavGrid:
                 for i in range(0, len(raw_rle), 2):
                     out.extend([raw_rle[i + 1]] * raw_rle[i])
                 self.mask = bytes(out)
+            self.wall_top_dm = ed.get("wall_top_decimeters")
+            self.upper_slab_dm = ed.get("upper_slab_decimeters")
+            self.ground_dm = ed.get("ground_z_decimeters")
+        else:
+            self.wall_top_dm = None
+            self.upper_slab_dm = None
+            self.ground_dm = None
         if self.mask is None:
             self.step = 16
             self.gw = self.w // self.step + 1
@@ -218,16 +225,73 @@ class SpaceCityNavGrid:
             return x0, y1, False
         return x0, y0, False
 
-    def los(self, x1, y1, x2, y2, smokes):
+    @staticmethod
+    def _sample_dm(grid_dm, px, py):
+        if not grid_dm:
+            return 0.0
+        gh = len(grid_dm)
+        gw = len(grid_dm[0])
+        xi = max(0, min(gw - 1, int(px // 10)))
+        yi = max(0, min(gh - 1, int(py // 10)))
+        return grid_dm[yi][xi] * 0.1
+
+    def los(self, x1, y1, x2, y2, smokes, z1=0.0, z2=0.0):
+        return self.los_3d(x1, y1, z1, x2, y2, z2, smokes)
+
+    def los_3d(self, x1, y1, z1, x2, y2, z2, smokes):
         dist = math.hypot(x2 - x1, y2 - y1)
         if dist < 7.0:
-            return True
+            return abs(z1 - z2) < 3.2
         for sm in smokes:
             dx, dy = x2 - x1, y2 - y1
             t = max(0.0, min(1.0, ((sm["x"] - x1) * dx + (sm["y"] - y1) * dy) / (dist * dist)))
-            if math.hypot(x1 + t * dx - sm["x"], y1 + t * dy - sm["y"]) < sm["r"]:
+            sz = sm.get("z", 0.0)
+            rz = z1 + (z2 - z1) * t
+            if math.hypot(x1 + t * dx - sm["x"], y1 + t * dy - sm["y"]) < sm["r"] and abs(rz - sz) < 4.5:
                 return False
-        return self.can_direct_walk(x1, y1, x2, y2)
+        # Same-floor engagement uses exact 281x371 8-dir 3D wall passability graph
+        if abs(z1 - z2) < 2.2 or not self.wall_top_dm:
+            return self.can_direct_walk(x1, y1, x2, y2)
+        # True 3D diagonal multi-floor raycast (e.g. CEO 4F +11m -> 1F courtyard, Control 2F +6m -> bridge)
+        gz1 = self._sample_dm(self.ground_dm, x1, y1) + z1
+        gz2 = self._sample_dm(self.ground_dm, x2, y2) + z2
+        eye1 = gz1 + 1.54
+        chest2 = gz2 + 1.24
+        z_lo = min(eye1, chest2)
+        z_hi = max(eye1, chest2)
+        n_steps = max(4, int(dist // 7.5))
+        for i in range(1, n_steps):
+            u = i / n_steps
+            px = x1 + (x2 - x1) * u
+            py = y1 + (y2 - y1) * u
+            rz = eye1 + (chest2 - eye1) * u
+            # Check solid intermediate floor/ceiling slab blocking diagonal cross-floor shot
+            if self.upper_slab_dm:
+                slab_z = self._sample_dm(self.upper_slab_dm, px, py)
+                if slab_z > -50.0 and (z_lo + 0.45) < slab_z < (z_hi - 0.35) and abs(rz - slab_z) < 0.85:
+                    return False
+            # If 1F grid edge is blocked here, verify whether our 3D elevated ray clears the real wall top!
+            gx = max(0, min(self.gw - 1, int(round(px / self.step))))
+            gy = max(0, min(self.gh - 1, int(round(py / self.step))))
+            if self.mask[gy * self.gw + gx] == 0:
+                wtop = self._sample_dm(self.wall_top_dm, px, py)
+                if rz <= wtop + 0.18:
+                    return False
+        return True
+
+    def detect_cover_lean(self, x, y, yaw):
+        # Probe +-90 deg lateral cover within ~3.0m (6.6px): lean out away from wall corner!
+        lx = x + math.cos(yaw - math.pi * 0.5) * 6.6
+        ly = y + math.sin(yaw - math.pi * 0.5) * 6.6
+        rx = x + math.cos(yaw + math.pi * 0.5) * 6.6
+        ry = y + math.sin(yaw + math.pi * 0.5) * 6.6
+        l_open = self.can_direct_walk(x, y, lx, ly)
+        r_open = self.can_direct_walk(x, y, rx, ry)
+        if not l_open and r_open:
+            return 1   # E-Peek right around left-side wall/doorframe
+        if not r_open and l_open:
+            return -1  # Q-Peek left around right-side wall/doorframe
+        return 0
 
     def astar(self, sx, sy, tx, ty):
         sgx, sgy = self.snap_cell(sx, sy)
@@ -456,6 +520,14 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "bleed_until": 0.0,
             "cast_pose": "",
             "cast_until": 0.0,
+            "inspect_item": "",
+            "inspect_val": 0,
+            "inspect_until": 0.0,
+            "lean_dir": 0,
+            "lean_until": 0.0,
+            "crouch_until": 0.0,
+            "red_pulls": 0,
+            "armor_breaks": 0,
             "scan_active": False,
             "cement_cover_until": 0.0,
             "recent_sounds": [],
@@ -560,11 +632,24 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             raw_item = rng.choice(sub if sub else pool)
         item, into_safe = smart_insert_loot(ag, raw_item)
         if item["grade"] == 6 and item["value"] >= 1000000:
+            ag["red_pulls"] = ag.get("red_pulls", 0) + 1
             r_line = ag["reactive_lines"].get("on_big_red")
             if r_line:
                 ag["monologue"] = r_line
-            box_tag = "锁入3×3安全箱" if into_safe else "装入背包"
-            log_ev("red_loot", f"{ag['display_name']}({ag['operator']}) 摸出大红【{item['name']}】(+{item['value']:,} · {box_tag})！", ag["id"], 90)
+            now_t = world["time"]
+            if ag["firing_until"] <= now_t:
+                ag["cast_pose"] = "inspect_red"
+                ag["cast_until"] = now_t + 3.6
+            ag["inspect_item"] = item["name"]
+            ag["inspect_val"] = item["value"]
+            ag["inspect_until"] = now_t + 3.6
+            world["skills"].append({
+                "k": "red_inspect", "owner": ag["id"], "item": item["name"], "val": item["value"],
+                "x": round(ag["x"], 1), "y": round(ag["y"], 1), "z": round(ag.get("z_m", 0.0), 1),
+                "end_t": now_t + 3.6
+            })
+            box_tag = "双手检视后秒锁3×3安全箱" if into_safe else "检视后装入背包"
+            log_ev("red_loot", f"{ag['display_name']}({ag['operator']}) 摸出大红【{item['name']}】(+{item['value']:,} · {box_tag})！", ag["id"], 94)
 
     t = 0.0
     while t <= max_time:
@@ -836,7 +921,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             boss = world["boss"]
             if boss["alive"]:
                 bd = math.hypot(ag["x"] - boss["x"], ag["y"] - boss["y"])
-                if bd < 120 and nav.los(ag["x"], ag["y"], boss["x"], boss["y"], world["smokes"]):
+                if bd < 120 and nav.los_3d(ag["x"], ag["y"], ag.get("z_m", 0.0), boss["x"], boss["y"], 0.0, world["smokes"]):
                     boss["strike_cd"] -= dt
                     if boss["strike_cd"] <= 0 and any(tk["alive"] for tk in boss["tanks"]):
                         boss["strike_cd"] = 20.0
@@ -881,10 +966,24 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         continue
                     dist_px = math.hypot(other["x"] - ag["x"], other["y"] - ag["y"])
                     dist_m = dist_px / px_per_m
-                    if dist_m <= 58.0 and nav.los(ag["x"], ag["y"], other["x"], other["y"], world["smokes"]):
+                    if dist_m <= 58.0 and nav.los_3d(ag["x"], ag["y"], ag.get("z_m", 0.0), other["x"], other["y"], other.get("z_m", 0.0), world["smokes"]):
                         ag["yaw"] = math.atan2(other["y"] - ag["y"], other["x"] - ag["x"])
                         ag["combat_cd"] = 5.5
                         ag["firing_until"] = t + 3.2
+                        # Tactical Q/E Cover Lean Peek & Crouch Recoil Brace!
+                        ag_lean = nav.detect_cover_lean(ag["x"], ag["y"], ag["yaw"])
+                        if ag_lean != 0:
+                            ag["lean_dir"] = ag_lean
+                            ag["lean_until"] = t + 3.2
+                        elif ag["cement_cover_until"] > t or (18.0 <= dist_m <= 42.0):
+                            ag["crouch_until"] = t + 3.0
+                        oth_yaw = math.atan2(ag["y"] - other["y"], ag["x"] - other["x"])
+                        oth_lean = nav.detect_cover_lean(other["x"], other["y"], oth_yaw)
+                        if oth_lean != 0:
+                            other["lean_dir"] = oth_lean
+                            other["lean_until"] = t + 2.8
+                        elif other["cement_cover_until"] > t:
+                            other["crouch_until"] = t + 2.8
                         extra_skill_dmg = 0.0
                         if not is_silenced:
                             if ag["operator"] == "无名":
@@ -954,8 +1053,18 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                         blind_mult = 0.38 if is_blinded else 1.0
                         if is_blinded:
                             ag["yaw"] += math.sin(t * 13.0) * 0.85
-                        burst_dmg = ((420.0 / max(180.0, ttk_ms)) * 22.5 / armor_mult * elev_bonus * stealth_bonus * cover_mitigation * blind_mult * rng.uniform(0.80, 1.22)) + extra_skill_dmg
+                        peek_mit = 0.90 if (other.get("lean_until", 0.0) > t or other.get("crouch_until", 0.0) > t) else 1.0
+                        burst_dmg = ((420.0 / max(180.0, ttk_ms)) * 22.5 / armor_mult * elev_bonus * stealth_bonus * cover_mitigation * peek_mit * blind_mult * rng.uniform(0.80, 1.22)) + extra_skill_dmg
+                        prev_arm = other["armor_dur"]
                         other["armor_dur"] = max(0.0, other["armor_dur"] - burst_dmg * 0.65)
+                        if prev_arm > 0.0 and other["armor_dur"] <= 0.0:
+                            ag["armor_breaks"] = ag.get("armor_breaks", 0) + 1
+                            world["skills"].append({
+                                "k": "armor_break", "owner": other["id"], "tier": other["armor_tier"],
+                                "x": round(other["x"], 1), "y": round(other["y"], 1), "z": round(other.get("z_m", 0.0), 1),
+                                "end_t": t + 2.6
+                            })
+                            log_ev("armor_break", f"💥 碎甲！{ag['display_name']}({ag['operator']}) 打碎了 {other['display_name']}({other['operator']}) 的 {other['armor_tier']}级护甲！", ag["id"], 87)
                         other["hp"] -= burst_dmg * (0.72 if other["armor_dur"] > 0 else 1.14)
                         world["tracers"].append({"x1": round(ag["x"], 1), "y1": round(ag["y"], 1), "z1": round(ag["z_m"], 1), "x2": round(other["x"], 1), "y2": round(other["y"], 1), "z2": round(other["z_m"], 1), "c": ag["color"]})
 
@@ -1061,7 +1170,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             nearest_d = 1e9
             for ag in active_agents:
                 dn = math.hypot(ag["x"] - npc["x"], ag["y"] - npc["y"])
-                if dn < 68.0 and dn < nearest_d and nav.los(npc["x"], npc["y"], ag["x"], ag["y"], world["smokes"]):
+                if dn < 68.0 and dn < nearest_d and nav.los_3d(npc["x"], npc["y"], npc.get("z_m", 0.0), ag["x"], ag["y"], ag.get("z_m", 0.0), world["smokes"]):
                     nearest_d = dn
                     nearest_op = ag
             if nearest_op and npc["cd"] <= 0:
@@ -1150,7 +1259,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
             "asc": {"st": asc["state"], "tm": round(asc["timer"], 1)},
             "boss": {"alive": boss["alive"], "hp": round(boss["hp"], 1), "tanks": sum(1 for tk in boss["tanks"] if tk["alive"])},
             "tracers": world["tracers"],
-            "skills": [{"k": sk["k"], "owner": sk.get("owner"), "x": sk.get("x"), "y": sk.get("y"), "z": sk.get("z",0), "x1": sk.get("x1"), "y1": sk.get("y1"), "z1": sk.get("z1",0), "x2": sk.get("x2"), "y2": sk.get("y2"), "z2": sk.get("z2",0), "targets": sk.get("targets",[])} for sk in world["skills"]],
+            "skills": [{"k": sk["k"], "owner": sk.get("owner"), "x": sk.get("x"), "y": sk.get("y"), "z": sk.get("z",0), "x1": sk.get("x1"), "y1": sk.get("y1"), "z1": sk.get("z1",0), "x2": sk.get("x2"), "y2": sk.get("y2"), "z2": sk.get("z2",0), "targets": sk.get("targets",[]), "item": sk.get("item",""), "tier": sk.get("tier",0)} for sk in world["skills"]],
             "cements": [{"x": round(c["x"],1), "y": round(c["y"],1), "z": round(c.get("z",0),1), "yaw": round(c.get("yaw",0),2)} for c in world["cement_covers"]],
             "smokes": [{"x": round(s["x"], 1), "y": round(s["y"], 1), "z": round(s.get("z",0),1), "r": s["r"]} for s in world["smokes"]],
             "fires": [{"x": round(fz["x"], 1), "y": round(fz["y"], 1), "z": round(fz.get("z",0),1), "r": fz["r"]} for fz in world["fire_zones"]],
@@ -1165,7 +1274,10 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     "yaw": round(a["yaw"], 2),
                     "firing": a["firing_until"] > t,
                     "healing": a["healing_until"] > t,
-                    "pose": a["cast_pose"] if a["cast_until"] > t else "",
+                    "pose": ("inspect_red" if (a.get("inspect_until", 0.0) > t and a["firing_until"] <= t) else (a["cast_pose"] if a["cast_until"] > t else "")),
+                    "insp": a.get("inspect_item", "") if a.get("inspect_until", 0.0) > t else "",
+                    "lean": a.get("lean_dir", 0) if a.get("lean_until", 0.0) > t else 0,
+                    "crouch": (a.get("crouch_until", 0.0) > t and a["knockdown_until"] <= t),
                     "cc": "knockdown" if a["knockdown_until"] > t else ("blind" if a["blind_until"] > t else ("silence" if a["silence_until"] > t else ("bleed" if a["bleed_until"] > t else ""))),
                     "hp": round(a["hp"], 1),
                     "arm": round(a["armor_dur"], 1),
@@ -1178,7 +1290,7 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                     "fval": a["rig_val"] + a["bag_val"],
                     "act": a["action"],
                     "line": a["monologue"],
-                    "sitems": a["safebox_items"][:3],
+                    "sitems": a["safebox_items"][:9],
                     "bitems": (a["rig_items"] + a["bag_items"])[-6:],
                 }
                 for a in agents
@@ -1239,6 +1351,8 @@ def run_match(seed=2026, max_time=1380.0, dt=2.0, provider="utility", playbook_p
                 "bag_val": a["bag_val"],
                 "net_payout": (a["safebox_val"] + a["rig_val"] + a["bag_val"]) if a["extracted"] else a["safebox_val"],
                 "safebox_items": [x["name"] for x in a["safebox_items"]],
+                "red_pulls": a.get("red_pulls", 0),
+                "armor_breaks": a.get("armor_breaks", 0),
             }
             for a in agents
         ],

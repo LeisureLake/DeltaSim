@@ -17,61 +17,61 @@
     },
     {
       "id": "shot_02",
-      "label": "Gemini-Alpha(威龙) 贴脸轰出【虎蹲炮】，高压气浪直",
+      "label": "Gemini-Gamma(露娜) 释放【电击箭矢】炸毁德穆兰无敌",
       "sim_time": [
         56.0,
         70.0
       ],
       "mode": "3p_follow",
-      "target": "deepseek_vyron",
+      "target": "gemini_luna",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_03",
-      "label": "Gemini-Alpha(威龙) 贴脸轰出【虎蹲炮】，高压气浪直",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
         72.5,
         86.5
       ],
       "mode": "3p_follow",
-      "target": "deepseek_vyron",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_04",
-      "label": "Gemini-Epsilon(乌鲁鲁) 用 PKM 淘汰 Gem",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        92.0,
-        106.0
+        89.5,
+        103.5
       ],
-      "mode": "1p",
-      "target": "qwen_uluru",
-      "fov": 75,
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
+      "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_05",
-      "label": "Gemini-Zeta(无名) 放出【旋刃飞行器】割伤 Gemi",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        187.5,
-        201.5
+        197.5,
+        211.5
       ],
       "mode": "3p_follow",
-      "target": "kimi_nox",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_06",
-      "label": "Gemini-Epsilon(乌鲁鲁) 投掷【复合型燃烧弹】铺开",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        232.5,
-        246.5
+        216.0,
+        230.0
       ],
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
@@ -79,8 +79,8 @@
       "id": "shot_07",
       "label": "Gemini-Beta(骇爪) 甩出【数据飞刀】命中 Gemin",
       "sim_time": [
-        257.5,
-        271.5
+        238.0,
+        252.0
       ],
       "mode": "3p_follow",
       "target": "claude_hackclaw",
@@ -89,58 +89,58 @@
     },
     {
       "id": "shot_08",
-      "label": "Gemini-Zeta(无名) 放出【旋刃飞行器】割伤 Gemi",
+      "label": "Gemini-Beta(骇爪) 甩出【数据飞刀】命中 Gemin",
       "sim_time": [
-        348.0,
-        362.0
+        262.0,
+        276.0
       ],
       "mode": "3p_follow",
-      "target": "kimi_nox",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_09",
-      "label": "Gemini-Epsilon(乌鲁鲁) 投掷【复合型燃烧弹】铺开",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        385.0,
-        399.0
+        340.0,
+        354.0
       ],
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_10",
-      "label": "Gemini-Epsilon(乌鲁鲁) 摸出大红【笔记本电脑】(",
+      "label": "Gemini-Beta(骇爪) 摸出大红【军用电台】(+1,13",
       "sim_time": [
-        511.5,
-        525.5
+        495.0,
+        509.0
       ],
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_11",
-      "label": "Gemini-Epsilon(乌鲁鲁) 摸出大红【高级咖啡豆】(",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        535.5,
-        549.5
+        518.5,
+        532.5
       ],
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 55,
       "zone": "core_five_rooms"
     },
     {
       "id": "shot_12",
-      "label": "Gemini-Beta(骇爪) 拉闸前开启侦察破译扫描，当场照出",
+      "label": "💥 碎甲！Gemini-Beta(骇爪) 打碎了 Gemini-",
       "sim_time": [
-        555.0,
-        569.0
+        539.0,
+        553.0
       ],
       "mode": "3p_follow",
       "target": "claude_hackclaw",
@@ -149,10 +149,10 @@
     },
     {
       "id": "shot_13",
-      "label": "蓝室+离心双闸合闸！喷泉桥下直升机开启倒计时！",
+      "label": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Ge",
       "sim_time": [
-        603.0,
-        617.0
+        558.5,
+        572.5
       ],
       "mode": "3p_follow",
       "target": "claude_hackclaw",
@@ -161,10 +161,22 @@
     },
     {
       "id": "shot_14",
-      "label": "Gemini-Beta(骇爪) 乘双闸直升机满包撤离！总收益 3",
+      "label": "Gemini-Eta(蜂医) 铺长烟抢走绝密唯一丢包撤名额（弃包",
       "sim_time": [
-        863.0,
-        877.0
+        598.5,
+        612.5
+      ],
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 55,
+      "zone": "core_five_rooms"
+    },
+    {
+      "id": "shot_15",
+      "label": "蓝室+离心双闸合闸！喷泉桥下直升机开启倒计时！",
+      "sim_time": [
+        615.5,
+        629.5
       ],
       "mode": "3p_follow",
       "target": "claude_hackclaw",
@@ -172,28 +184,16 @@
       "zone": "core_five_rooms"
     },
     {
-      "id": "shot_15",
-      "label": "15:20 到点！发射区大桥【飞升者行动】开放接取！",
-      "sim_time": [
-        914.0,
-        928.0
-      ],
-      "mode": "free_spline",
-      "target": "deepseek_vyron",
-      "fov": 55,
-      "zone": "launch_bridge"
-    },
-    {
       "id": "shot_16",
-      "label": "全图震屏阳谋！Gemini-Epsilon(乌鲁鲁) 假接飞升不",
+      "label": "Gemini-Beta(骇爪) 乘双闸直升机满包撤离！总收益 5",
       "sim_time": [
-        982.0,
-        996.0
+        875.5,
+        882.0
       ],
-      "mode": "free_spline",
-      "target": "qwen_uluru",
+      "mode": "3p_follow",
+      "target": "claude_hackclaw",
       "fov": 55,
-      "zone": "launch_bridge"
+      "zone": "core_five_rooms"
     }
   ]
 }

@@ -1481,6 +1481,14 @@ def build_boss_and_vfx_pool(stage_col, models_dir):
     pool["knife_beam"] = add_cyl("VFX_HackclawDataKnife", (0, 0, -55), 0.05, 1.0, mat_knife, stage_col)
     pool["rotor_disc"] = add_cyl("VFX_NoxRotorBlade", (0, 0, -55), 0.55, 0.06, mat_rotor, stage_col, vertices=16)
     pool["strike_pillar"] = add_cyl("VFX_BossYellowPillar", (0, 0, -55), 2.2, 10.0, mat_ystrike, stage_col, vertices=18)
+
+    mat_arm_shatter = make_mat("Mat_ArmorBreakShard", "#38bdf8", roughness=0.08, metallic=0.85, emission=28.0)
+    mat_red_beam = make_mat("Mat_RedLootBeam", "#fbbf24", roughness=0.05, emission=32.0, alpha=0.55)
+    pool["armor_shards"] = [
+        add_box(f"VFX_ArmorShard_{si}", (0, 0, -55), (0.16, 0.04, 0.22), mat_arm_shatter, stage_col)
+        for si in range(6)
+    ]
+    pool["red_pillar"] = add_cyl("VFX_RedInspectBeam", (0, 0, -55), 0.65, 5.5, mat_red_beam, stage_col, vertices=18)
     return pool
 
 
@@ -1511,6 +1519,18 @@ def attach_1p_viewmodel_rifle(cam_obj, stage_col, accent_hex="#38bdf8"):
     # Gloved tactical support arm & trigger hand
     add_box(f"VM_LeftArm_{cam_obj.name}", (-0.065, -0.055, -0.16), (0.055, 0.055, 0.28), mat_glove, stage_col, rot=(0.18, 0.34, 0.0), parent=vm_root)
     add_box(f"VM_RightHand_{cam_obj.name}", (0.015, -0.065, 0.06), (0.052, 0.055, 0.12), mat_glove, stage_col, parent=vm_root)
+
+    # 1P Big-Red Inspect Showcase Trophy (Glowing Heart-of-Africa Diamond + Gold-Trimmed Red Card)
+    mat_diamond = make_mat(f"Mat_1P_HeartDiamond_{cam_obj.name}", "#fde047", roughness=0.04, metallic=0.90, emission=18.0)
+    mat_redcard = make_mat(f"Mat_1P_RedKeycard_{cam_obj.name}", "#dc2626", roughness=0.18, metallic=0.65, emission=8.0)
+    trophy_root = bpy.data.objects.new(f"VM_Trophy_{cam_obj.name}", None)
+    stage_col.objects.link(trophy_root)
+    trophy_root.parent = cam_obj
+    trophy_root.location = (-0.05, -0.45, -0.38)
+    add_sphere(f"VM_HeartGem_{cam_obj.name}", (0.0, 0.02, 0.0), 0.052, mat_diamond, stage_col, parent=trophy_root)
+    add_box(f"VM_RedCardPlaque_{cam_obj.name}", (0.0, -0.045, 0.0), (0.095, 0.062, 0.006), mat_redcard, stage_col, parent=trophy_root)
+    add_box(f"VM_InspectHand_{cam_obj.name}", (-0.02, -0.095, 0.04), (0.065, 0.055, 0.14), mat_glove, stage_col, rot=(0.35, 0.12, 0.0), parent=trophy_root)
+    vm_root["trophy_name"] = trophy_root.name
     return vm_root
 
 
@@ -1634,6 +1654,8 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
             target_pos = (0.0, 0.0, 1.62)
             target_yaw = 0.0
             target_firing = False
+            target_inspecting = ("red_inspect" in sid)
+            target_lean = 0
 
             for a0 in f0["agents"]:
                 aid = a0["id"]
@@ -1659,13 +1681,16 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 root.keyframe_insert(data_path="hide_viewport", frame=f)
                 pose_tag = a0.get("pose") or ""
                 cc_tag = a0.get("cc") or ""
+                lean_val = int(a0.get("lean") or 0)
+                is_crouch = bool(a0.get("crouch"))
                 yaw_bl = -float(a0["yaw"]) - math.pi / 2.0
                 if cc_tag == "knockdown" and alive:
-                    # Knocked flat onto back by Vyron's Tiger-Crouch Cannon!
                     root.location = (wx_clean, wy_clean, wz_clean + 0.18)
                     root.rotation_euler = (-1.32, 0.0, yaw_bl)
                 else:
-                    root.rotation_euler = (0.0, 0.0, yaw_bl)
+                    crouch_dz = -0.24 if (is_crouch and alive) else 0.0
+                    root.location = (wx_clean, wy_clean, wz_clean + crouch_dz)
+                    root.rotation_euler = (0.0, lean_val * 0.24 if alive else 0.0, yaw_bl)
                 root.keyframe_insert(data_path="location", frame=f)
                 root.keyframe_insert(data_path="rotation_euler", frame=f)
 
@@ -1695,6 +1720,8 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                         l_rot = [1.35, 0.0, 0.0]; r_rot = [1.18, 0.0, -0.32]
                     elif pose_tag == "launcher":
                         l_rot = [1.05, 0.0, 0.0]; r_rot = [1.15, 0.0, 0.0]
+                    elif pose_tag == "inspect_red":
+                        l_rot = [1.22, 0.0, 0.25]; r_rot = [1.18, 0.0, -0.25]
                     elif pose_tag in ("left_cannon", "point_drone") or healing:
                         l_rot = [1.28, 0.0, 0.0]
                     rig["r_arm"].rotation_euler = tuple(r_rot)
@@ -1727,9 +1754,13 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 rig["tracer"].keyframe_insert(data_path="rotation_euler", frame=f)
 
                 if aid == target_id:
-                    target_pos = (wx, wy, (pz if alive else 0.0) + 1.58)
+                    eye_h = 1.32 if is_crouch else 1.58
+                    target_pos = (wx, wy, (pz if alive else 0.0) + eye_h)
                     target_yaw = -float(a0["yaw"])
                     target_firing = firing
+                    target_lean = lean_val
+                    if pose_tag == "inspect_red":
+                        target_inspecting = True
 
             # Animate 14 Haavk Guard Squad PvE AI Soldiers across 1F, 2F & 4F
             m1_npc = {n["id"]: n for n in (f1.get("npcs") or []) if isinstance(n, dict)}
@@ -1803,7 +1834,8 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                 c_obj.keyframe_insert(data_path="rotation_euler", frame=f)
 
             # Reset transient VFX off-stage before populating active skills for this frame
-            for rst_k in ("blast_ball", "volt_dome", "scan_ring", "missile", "fire_disc", "knockdown_ring", "flash_burst", "knife_beam", "rotor_disc", "strike_pillar"):
+            for sh_o in vfx_pool["armor_shards"]: sh_o.location = (0, 0, -55)
+            for rst_k in ("blast_ball", "volt_dome", "scan_ring", "missile", "fire_disc", "knockdown_ring", "flash_burst", "knife_beam", "rotor_disc", "strike_pillar", "red_pillar"):
                 vfx_pool[rst_k].location = (0, 0, -55)
             vfx_pool["blast_light"].data.energy = 0.0
             vfx_pool["fire_light"].data.energy = 0.0
@@ -1899,6 +1931,18 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     arc_z = z1_m * (1.0 - frac) + z2_m * frac + 1.5 + math.sin(frac * math.pi) * 8.2
                     mx, my, mz = map_xy_to_blender(mx_p, my_p, arc_z, px_per_m)
                     vfx_pool["missile"].location = (mx, my, mz)
+                elif k == "armor_break" and sk.get("x") is not None:
+                    abz_g = resolve_sim_z_on_map(sk["x"], sk["y"], sk.get("z", 0.0), already_grounded=is_grounded_rep)
+                    abx, aby, _ = map_xy_to_blender(sk["x"], sk["y"], abz_g, px_per_m)
+                    burst_r = 0.35 + ((sim_t * 2.4) % 1.0) * 1.45
+                    for si_b, sh_o in enumerate(vfx_pool["armor_shards"]):
+                        ang_b = si_b * (math.pi / 3.0) + sim_t * 5.0
+                        sh_o.location = (abx + math.cos(ang_b) * burst_r, aby + math.sin(ang_b) * burst_r, abz_g + 1.25 + math.sin(si_b + sim_t * 6.0) * 0.32)
+                        sh_o.rotation_euler = (sim_t * 8.0, ang_b, sim_t * 6.0)
+                elif k == "red_inspect" and sk.get("x") is not None:
+                    riz_g = resolve_sim_z_on_map(sk["x"], sk["y"], sk.get("z", 0.0), already_grounded=is_grounded_rep)
+                    rix, riy, _ = map_xy_to_blender(sk["x"], sk["y"], riz_g, px_per_m)
+                    vfx_pool["red_pillar"].location = (rix, riy, riz_g + 2.75)
                 elif k == "stinger_heal" and sk.get("x") is not None and not f0.get("smokes"):
                     smz_g = resolve_sim_z_on_map(sk["x"], sk["y"], sk.get("z", 0.0), already_grounded=is_grounded_rep)
                     smx, smy, smz = map_xy_to_blender(sk["x"], sk["y"], smz_g, px_per_m)
@@ -1907,8 +1951,8 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
             for v_obj in [
                 vfx_pool["blast_ball"], vfx_pool["volt_dome"], vfx_pool["scan_ring"], vfx_pool["missile"],
                 vfx_pool["fire_disc"], vfx_pool["knockdown_ring"], vfx_pool["flash_burst"],
-                vfx_pool["rotor_disc"], vfx_pool["strike_pillar"]
-            ] + vfx_pool["smokes"]:
+                vfx_pool["rotor_disc"], vfx_pool["strike_pillar"], vfx_pool["red_pillar"]
+            ] + vfx_pool["smokes"] + vfx_pool["armor_shards"]:
                 v_obj.keyframe_insert(data_path="location", frame=f)
                 v_obj.keyframe_insert(data_path="scale", frame=f)
             vfx_pool["rotor_disc"].keyframe_insert(data_path="rotation_euler", frame=f)
@@ -1964,10 +2008,24 @@ def build_edl_timeline(replay, edl, map_data, models_dir, base_map_img, args):
                     target_pos[2] - 0.08 + kick * 0.8,
                 ))
                 if vm_1p:
-                    vm_1p.location = (0.002 if target_firing else 0.055, -0.056 if target_firing else -0.105, -0.30 + kick * 0.45)
-                    vm_1p.rotation_euler = (kick * 0.6, math.sin(sim_t * 3.1) * 0.012, 0.0)
+                    tr_obj = bpy.data.objects.get(vm_1p.get("trophy_name", ""))
+                    if target_inspecting:
+                        vm_1p.location = (0.11, -0.22, -0.34)
+                        vm_1p.rotation_euler = (-0.34, 0.18, 0.0)
+                        if tr_obj:
+                            tr_obj.location = (-0.035, -0.015 + math.sin(sim_t * 3.2) * 0.012, -0.36)
+                            tr_obj.rotation_euler = (0.22 * math.sin(sim_t * 2.0), sim_t * 2.4, 0.12)
+                    else:
+                        vm_1p.location = (0.002 if target_firing else 0.055, -0.056 if target_firing else -0.105, -0.30 + kick * 0.45)
+                        vm_1p.rotation_euler = (kick * 0.6, math.sin(sim_t * 3.1) * 0.012 - target_lean * 0.14, 0.0)
+                        if tr_obj:
+                            tr_obj.location = (-0.05, -0.52, -0.38)
+                            tr_obj.rotation_euler = (0.0, 0.0, 0.0)
                     vm_1p.keyframe_insert(data_path="location", frame=f)
                     vm_1p.keyframe_insert(data_path="rotation_euler", frame=f)
+                    if tr_obj:
+                        tr_obj.keyframe_insert(data_path="location", frame=f)
+                        tr_obj.keyframe_insert(data_path="rotation_euler", frame=f)
             elif mode == "rocket_cinematic":
                 cam_obj.location = (rocket_xy[0] + 34.0, rocket_xy[1] - 32.0, rk_pad_z + 2.5)
                 look_at = mathutils.Vector((rocket_xy[0], rocket_xy[1], rocket_lift_z + 15.0))

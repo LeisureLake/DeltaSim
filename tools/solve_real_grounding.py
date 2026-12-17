@@ -555,6 +555,7 @@ def main():
     ap.add_argument("--delta-replay", default="")
     ap.add_argument("--out-web-gz", default="/tmp/web_proxy_pack_spatial.gz")
     ap.add_argument("--bake-nav-only", action="store_true")
+    ap.add_argument("--skip-nav-bake", action="store_true", help="Fast ~1.5s replay grounding reusing baked elevation & Nav3D")
     args = ap.parse_args()
 
     nodes = load_glb_nodes(args.glb)
@@ -647,22 +648,41 @@ def main():
         x1, y1 = min(gw - 1, x0 + 1), min(gh - 1, y0 + 1)
         return float((terrain_plane[y0, x0] * (1 - tx) + terrain_plane[y0, x1] * tx) * (1 - ty) + (terrain_plane[y1, x0] * (1 - tx) + terrain_plane[y1, x1] * tx) * ty)
 
-    map_data = json.load(open(args.map_data, encoding="utf-8"))
-    n_step, n_gw, n_gh, mask_grid = build_real_3d_navgraph(rc, map_data, sample_filled, step=5)
-    with open(args.map_data, "w", encoding="utf-8") as f:
-        json.dump(map_data, f, ensure_ascii=False, indent=2)
-
     elev_obj = json.load(open(args.elev, encoding="utf-8"))
-    elev_obj["version"] = "3.7"
-    elev_obj["ground_z_decimeters"] = np.round(filled * 10.0).astype(int).tolist()
-    elev_obj["terrain_plane_decimeters"] = np.round(terrain_plane * 10.0).astype(int).tolist()
-    elev_obj["nav3d_step"] = n_step
-    elev_obj["nav3d_gw"] = n_gw
-    elev_obj["nav3d_gh"] = n_gh
-    elev_obj["nav3d_rle_b64"] = rle_encode_bytes(mask_grid.tobytes())
-    with open(args.elev, "w", encoding="utf-8") as f:
-        json.dump(elev_obj, f, separators=(",", ":"))
-    print(f"[Elevation + Nav3D v3.7] Saved -> {args.elev} ({os.path.getsize(args.elev)//1024} KB)")
+    if not args.skip_nav_bake:
+        # Bake 140x185 3D Wall-Top & Upper-Slab height grids (decimeters) for True 3D Multi-Floor Raycast LOS!
+        wall_top_grid = filled.copy()
+        upper_slab_grid = np.full((gh, gw), -99.0, dtype=np.float32)
+        wc = (rc.wv0 + rc.wv1 + rc.wv2) / 3.0
+        wrx = np.clip(((wc[:, 0] * 2.2 + 700.0) / 10.0).astype(np.int32), 0, gw - 1)
+        wry = np.clip(((wc[:, 2] * 2.2 + 925.0) / 10.0).astype(np.int32), 0, gh - 1)
+        np.maximum.at(wall_top_grid, (wry, wrx), rc.w_maxy)
+
+        for yi in range(gh):
+            py = yi * 10.0 + 5.0
+            for xi in range(gw):
+                px = xi * 10.0 + 5.0
+                fls = rc.query_floors(px, py)
+                if len(fls) >= 2:
+                    upper_slab_grid[yi, xi] = max(fls[1:])
+
+        map_data = json.load(open(args.map_data, encoding="utf-8"))
+        n_step, n_gw, n_gh, mask_grid = build_real_3d_navgraph(rc, map_data, sample_filled, step=5)
+        with open(args.map_data, "w", encoding="utf-8") as f:
+            json.dump(map_data, f, ensure_ascii=False, indent=2)
+
+        elev_obj["version"] = "4.0"
+        elev_obj["ground_z_decimeters"] = np.round(filled * 10.0).astype(int).tolist()
+        elev_obj["terrain_plane_decimeters"] = np.round(terrain_plane * 10.0).astype(int).tolist()
+        elev_obj["wall_top_decimeters"] = np.round(np.clip(wall_top_grid, -10.0, 35.0) * 10.0).astype(int).tolist()
+        elev_obj["upper_slab_decimeters"] = np.round(np.clip(upper_slab_grid, -99.0, 35.0) * 10.0).astype(int).tolist()
+        elev_obj["nav3d_step"] = n_step
+        elev_obj["nav3d_gw"] = n_gw
+        elev_obj["nav3d_gh"] = n_gh
+        elev_obj["nav3d_rle_b64"] = rle_encode_bytes(mask_grid.tobytes())
+        with open(args.elev, "w", encoding="utf-8") as f:
+            json.dump(elev_obj, f, separators=(",", ":"))
+        print(f"[Elevation + Nav3D + 3DLOS v4.0] Saved -> {args.elev} ({os.path.getsize(args.elev)//1024} KB)")
 
     if args.bake_nav_only:
         return

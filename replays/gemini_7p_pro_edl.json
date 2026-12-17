@@ -1,8 +1,13 @@
 {
-  "version": "3.6-pro-esports",
-  "title": "烽火杯 OB 精剪 · 绝密航天基地 (seed=2201)",
+  "version": "4.0-pro-esports-16x9",
+  "aspect_ratio": "16:9",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "title": "烽火杯 16:9 OB 精剪 · 绝密航天基地 (seed=2201)",
   "fps": 60,
-  "estimated_duration_s": 136.05,
+  "estimated_duration_s": 116.06,
   "shots": [
     {
       "id": "pro_01_establish",
@@ -17,131 +22,93 @@
       "fov": 62,
       "zone": "core_five_rooms",
       "transition": "fade_in",
-      "subtitle": "绝密航天基地 · 7-AI 单三实战 (seed=2201)",
-      "commentary": "绝密航天基地七人单三对局正式打响，各路干员向核心五房高速推进。"
+      "subtitle": "绝密航天基地 · 7-AI 零共享视野单三入场 (seed=2201)",
+      "commentary": "欢迎来到绝密航天基地烽火杯单三焦点战，七位大模型干员零共享视野同步空降核心五房与外围桥头。",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "一号位喷气直扑花园，磁吸炸战车秒老太，红卡先锁安全箱！"
     },
     {
-      "id": "pro_02_skill_counter",
-      "act": "第四幕 · 技能博弈",
-      "sim_time": [
-        58.0,
-        65.5
-      ],
-      "time_scale": 1.0,
-      "mode": "3p_follow",
-      "target": "deepseek_vyron",
-      "fov": 54,
-      "zone": "core_five_rooms",
-      "transition": "stinger_cut",
-      "subtitle": "Gemini-Alpha(威龙) 贴脸轰出【虎蹲炮】，高压气浪直接把 Gemini-Gamma(露娜) 震翻躺地 2.6 秒！",
-      "commentary": "Gemini-Alpha威龙 贴脸轰出虎蹲炮，高压气浪直接把 Gemini-Gamma露娜 震翻躺地 2.6 秒！"
-    },
-    {
-      "id": "pro_03_boss_tank",
+      "id": "pro_02_boss_tank",
       "act": "第二幕 · 强攻德穆兰",
       "sim_time": [
-        72.5,
-        77.5
-      ],
-      "time_scale": 1.0,
-      "mode": "3p_follow",
-      "target": "qwen_uluru",
-      "fov": 52,
-      "zone": "core_five_rooms",
-      "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 释放【巡飞弹】炸毁德穆兰无敌遥控战车！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 释放巡飞弹炸毁德穆兰无敌遥控战车！"
-    },
-    {
-      "id": "pro_04_skill_counter",
-      "act": "第四幕 · 技能博弈",
-      "sim_time": [
-        74.5,
-        82.0
-      ],
-      "time_scale": 1.0,
-      "mode": "3p_follow",
-      "target": "deepseek_vyron",
-      "fov": 54,
-      "zone": "core_five_rooms",
-      "transition": "stinger_cut",
-      "subtitle": "Gemini-Alpha(威龙) 贴脸轰出【虎蹲炮】，高压气浪直接把 Gemini-Epsilon(乌鲁鲁) 震翻躺地 2.6 秒！",
-      "commentary": "Gemini-Alpha威龙 贴脸轰出虎蹲炮，高压气浪直接把 Gemini-Epsilon乌鲁鲁 震翻躺地 2.6 秒！"
-    },
-    {
-      "id": "pro_05_skill_counter",
-      "act": "第四幕 · 技能博弈",
-      "sim_time": [
-        77.5,
-        85.0
+        59.6,
+        64.6
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
       "target": "gemini_luna",
-      "fov": 54,
+      "fov": 52,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 投掷【复合型燃烧弹】铺开火海，逼出掩体后的 Gemini-Gamma(露娜)！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 投掷复合型燃烧弹铺开火海，逼出掩体后的 Gemini-Gamma露娜！"
+      "subtitle": "Gemini-Gamma(露娜) 释放【电击箭矢】炸毁德穆兰无敌遥控战车！",
+      "commentary": "Gemini-Gamma露娜 释放电击箭矢炸毁德穆兰无敌遥控战车！",
+      "radio_speaker": "gemini_luna",
+      "radio_line": "侦察箭排西门，电击箭秒战车速刷德穆兰，红卡先塞安全箱！"
     },
     {
-      "id": "pro_06_kill",
-      "act": "第三幕 · 淘汰交火",
+      "id": "pro_03_kill",
+      "act": "第三幕 · 破甲淘汰",
       "sim_time": [
-        78.5,
-        82.3
+        67.9,
+        71.8
       ],
       "time_scale": 0.55,
       "slowmo_window": [
-        80.0,
-        81.2
+        69.5,
+        70.7
       ],
       "mode": "1p",
       "target": "deepseek_vyron",
       "fov": 36,
       "zone": "core_five_rooms",
       "transition": "flash_cut",
-      "subtitle": "Gemini-Gamma(露娜) 用 M7 淘汰 Gemini-Alpha(威龙)，舔包暴赚 +244,045！ [0.55× 击杀慢放]",
-      "commentary": "Gemini-Gamma露娜 用 M7 淘汰 Gemini-Alpha威龙，舔包暴赚 +244,045！"
+      "subtitle": "[楼梯->4F总裁连廊高打低] Gemini-Alpha(威龙) 用 K416 淘汰 Gemini-Gamma(露娜)，舔包暴赚 +318,450！ [0.55× 慢放]",
+      "commentary": "楼梯->4F总裁连廊高打低 Gemini-Alpha威龙 用 K416 淘汰 Gemini-Gamma露娜，舔包暴赚 318,450！",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "五甲被打穿了！赶紧动力推进拉拐角打药修甲！"
     },
     {
-      "id": "pro_07_boss_tank",
-      "act": "第二幕 · 强攻德穆兰",
+      "id": "pro_04_skill_counter",
+      "act": "第四幕 · 技能博弈",
       "sim_time": [
-        82.5,
-        87.5
+        75.3,
+        81.7
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
-      "target": "qwen_uluru",
-      "fov": 52,
+      "target": "claude_hackclaw",
+      "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 释放【巡飞弹】炸毁德穆兰无敌遥控战车！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 释放巡飞弹炸毁德穆兰无敌遥控战车！"
+      "subtitle": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Gemini-Zeta(无名) 捂眼致盲 3.2 秒！",
+      "commentary": "Gemini-Beta骇爪 放出闪光巡飞器贴脸爆闪，Gemini-Zeta无名 捂眼致盲 3.2 秒！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "出生贴脸抢中控露台摸金，开扫防偷，SR25架死中控桥！"
     },
     {
-      "id": "pro_08_boss_kill",
+      "id": "pro_05_boss_kill",
       "act": "第二幕 · 强攻德穆兰",
       "sim_time": [
-        84.0,
-        89.0
+        80.6,
+        85.6
       ],
       "time_scale": 1.0,
       "mode": "1p",
-      "target": "qwen_uluru",
+      "target": "deepseek_vyron",
       "fov": 40,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 斩杀安全总监【德穆兰】，185万总裁红卡秒锁安全箱！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 斩杀安全总监德穆兰，185万总裁红卡秒锁安全箱！"
+      "subtitle": "Gemini-Alpha(威龙) 斩杀安全总监【德穆兰】，185万总裁红卡秒锁安全箱！",
+      "commentary": "Gemini-Alpha威龙 斩杀安全总监德穆兰，185万总裁红卡秒锁安全箱！",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "秒塞安全箱！这把就算原地成盒也是血赚不亏！"
     },
     {
-      "id": "pro_09_skill_counter",
+      "id": "pro_06_skill_counter",
       "act": "第四幕 · 技能博弈",
       "sim_time": [
-        87.0,
-        94.5
+        80.8,
+        87.2
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
@@ -150,14 +117,74 @@
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
       "subtitle": "Gemini-Zeta(无名) 放出【旋刃飞行器】割伤 Gemini-Beta(骇爪)，触发9.5秒重伤流血禁疗！",
-      "commentary": "Gemini-Zeta无名 放出旋刃飞行器割伤 Gemini-Beta骇爪，触发9.5秒重伤流血禁疗！"
+      "commentary": "Gemini-Zeta无名 放出旋刃飞行器割伤 Gemini-Beta骇爪，触发9.5秒重伤流血禁疗！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "出生贴脸抢中控露台摸金，开扫防偷，SR25架死中控桥！"
+    },
+    {
+      "id": "pro_07_red_inspect",
+      "act": "欧皇检视 · 绝世大红",
+      "sim_time": [
+        82.7,
+        86.4
+      ],
+      "time_scale": 0.85,
+      "mode": "1p",
+      "target": "deepseek_vyron",
+      "fov": 42,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "✨ 1P双手检视大红 · Gemini-Alpha(威龙) 摸出大红【总裁室红卡(残次)】(+1,850,000 · 双手检视后秒锁3×3安全箱)！",
+      "commentary": "Gemini-Alpha威龙 摸出大红总裁室红卡残次1,850,000  双手检视后秒锁3×3安全箱！",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "秒塞安全箱！这把就算原地成盒也是血赚不亏！"
+    },
+    {
+      "id": "pro_08_skill_counter",
+      "act": "第四幕 · 技能博弈",
+      "sim_time": [
+        85.3,
+        91.7
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "deepseek_vyron",
+      "fov": 54,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "Gemini-Alpha(威龙) 贴脸轰出【虎蹲炮】，高压气浪直接把 Gemini-Epsilon(乌鲁鲁) 震翻躺地 2.6 秒！",
+      "commentary": "Gemini-Alpha威龙 贴脸轰出虎蹲炮，高压气浪直接把 Gemini-Epsilon乌鲁鲁 震翻躺地 2.6 秒！",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "五甲被打穿了！赶紧动力推进拉拐角打药修甲！"
+    },
+    {
+      "id": "pro_09_kill",
+      "act": "第三幕 · 破甲淘汰",
+      "sim_time": [
+        89.4,
+        93.3
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        91.0,
+        92.2
+      ],
+      "mode": "1p",
+      "target": "deepseek_vyron",
+      "fov": 36,
+      "zone": "core_five_rooms",
+      "transition": "flash_cut",
+      "subtitle": "Gemini-Epsilon(乌鲁鲁) 用 PKM 淘汰 Gemini-Alpha(威龙)，舔包暴赚 +872,495！ [0.55× 慢放]",
+      "commentary": "Gemini-Epsilon乌鲁鲁 用 PKM 淘汰 Gemini-Alpha威龙，舔包暴赚 872,495！",
+      "radio_speaker": "deepseek_vyron",
+      "radio_line": "五甲被打穿了！赶紧动力推进拉拐角打药修甲！"
     },
     {
       "id": "pro_10_skill_counter",
       "act": "第四幕 · 技能博弈",
       "sim_time": [
-        87.5,
-        95.0
+        92.3,
+        98.7
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
@@ -165,143 +192,173 @@
       "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Beta(骇爪) 甩出【数据飞刀】命中 Gemini-Zeta(无名)，骇入封锁其全部技能 8.5 秒！",
-      "commentary": "Gemini-Beta骇爪 甩出数据飞刀命中 Gemini-Zeta无名，骇入封锁其全部技能 8.5 秒！"
+      "subtitle": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Gemini-Zeta(无名) 捂眼致盲 3.2 秒！",
+      "commentary": "Gemini-Beta骇爪 放出闪光巡飞器贴脸爆闪，Gemini-Zeta无名 捂眼致盲 3.2 秒！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "M62双发瞬秒！谢谢老板送来的满包快递！"
     },
     {
       "id": "pro_11_kill",
-      "act": "第三幕 · 淘汰交火",
+      "act": "第三幕 · 破甲淘汰",
       "sim_time": [
-        96.0,
-        99.8
+        93.4,
+        97.3
       ],
       "time_scale": 0.55,
       "slowmo_window": [
-        97.5,
-        98.7
+        95.0,
+        96.2
       ],
       "mode": "1p",
-      "target": "gemini_luna",
+      "target": "claude_hackclaw",
       "fov": 36,
       "zone": "core_five_rooms",
       "transition": "flash_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 用 PKM 淘汰 Gemini-Gamma(露娜)，舔包暴赚 +382,561！ [0.55× 击杀慢放]",
-      "commentary": "Gemini-Epsilon乌鲁鲁 用 PKM 淘汰 Gemini-Gamma露娜，舔包暴赚 +382,561！"
+      "subtitle": "Gemini-Beta(骇爪) 用 SR25 淘汰 Gemini-Zeta(无名)，舔包暴赚 +172,972！ [0.55× 慢放]",
+      "commentary": "Gemini-Beta骇爪 用 SR25 淘汰 Gemini-Zeta无名，舔包暴赚 172,972！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "M62双发瞬秒！谢谢老板送来的满包快递！"
     },
     {
       "id": "pro_12_skill_counter",
       "act": "第四幕 · 技能博弈",
       "sim_time": [
-        189.5,
-        197.0
+        200.3,
+        206.7
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
-      "target": "kimi_nox",
+      "target": "claude_hackclaw",
       "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Zeta(无名) 放出【旋刃飞行器】割伤 Gemini-Eta(蜂医)，触发9.5秒重伤流血禁疗！",
-      "commentary": "Gemini-Zeta无名 放出旋刃飞行器割伤 Gemini-Eta蜂医，触发9.5秒重伤流血禁疗！"
+      "subtitle": "Gemini-Beta(骇爪) 放出【闪光巡飞器】贴脸爆闪，Gemini-Epsilon(乌鲁鲁) 捂眼致盲 3.2 秒！",
+      "commentary": "Gemini-Beta骇爪 放出闪光巡飞器贴脸爆闪，Gemini-Epsilon乌鲁鲁 捂眼致盲 3.2 秒！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "屏蔽区靠破译器扫老六轨迹，静步摸上总裁四楼搜大红架高台。"
     },
     {
-      "id": "pro_13_skill_counter",
-      "act": "第四幕 · 技能博弈",
+      "id": "pro_13_armor_break",
+      "act": "第三幕 · 爆甲压制",
       "sim_time": [
-        234.5,
-        242.0
+        212.8,
+        219.2
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 投掷【复合型燃烧弹】铺开火海，逼出掩体后的 Gemini-Eta(蜂医)！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 投掷复合型燃烧弹铺开火海，逼出掩体后的 Gemini-Eta蜂医！"
+      "subtitle": "💥 碎甲！Gemini-Beta(骇爪) 打碎了 Gemini-Epsilon(乌鲁鲁) 的 5级护甲！",
+      "commentary": " 碎甲！Gemini-Beta骇爪 打碎了 Gemini-Epsilon乌鲁鲁 的 5级护甲！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "M62双发瞬秒！谢谢老板送来的满包快递！"
     },
     {
       "id": "pro_14_kill",
-      "act": "第三幕 · 淘汰交火",
+      "act": "第三幕 · 破甲淘汰",
       "sim_time": [
-        249.0,
-        252.8
+        213.9,
+        217.8
       ],
       "time_scale": 0.55,
       "slowmo_window": [
-        250.5,
-        251.7
-      ],
-      "mode": "1p",
-      "target": "qwen_uluru",
-      "fov": 36,
-      "zone": "core_five_rooms",
-      "transition": "flash_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 用 PKM 淘汰 Gemini-Eta(蜂医)，舔包暴赚 +1,112,298！ [0.55× 击杀慢放]",
-      "commentary": "Gemini-Epsilon乌鲁鲁 用 PKM 淘汰 Gemini-Eta蜂医，舔包暴赚 +1,112,298！"
-    },
-    {
-      "id": "pro_15_kill",
-      "act": "第三幕 · 淘汰交火",
-      "sim_time": [
-        261.5,
-        265.3
-      ],
-      "time_scale": 0.55,
-      "slowmo_window": [
-        263.0,
-        264.2
+        215.5,
+        216.7
       ],
       "mode": "1p",
       "target": "claude_hackclaw",
       "fov": 36,
       "zone": "core_five_rooms",
       "transition": "flash_cut",
-      "subtitle": "Gemini-Beta(骇爪) 用 SR25 淘汰 Gemini-Delta(红狼)，舔包暴赚 +704,742！ [0.55× 击杀慢放]",
-      "commentary": "Gemini-Beta骇爪 用 SR25 淘汰 Gemini-Delta红狼，舔包暴赚 +704,742！"
+      "subtitle": "Gemini-Beta(骇爪) 用 SR25 淘汰 Gemini-Epsilon(乌鲁鲁)，舔包暴赚 +1,309,315！ [0.55× 慢放]",
+      "commentary": "Gemini-Beta骇爪 用 SR25 淘汰 Gemini-Epsilon乌鲁鲁，舔包暴赚 1,309,315！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "M62双发瞬秒！谢谢老板送来的满包快递！"
     },
     {
-      "id": "pro_16_kill",
-      "act": "第三幕 · 淘汰交火",
-      "sim_time": [
-        389.0,
-        392.8
-      ],
-      "time_scale": 0.55,
-      "slowmo_window": [
-        390.5,
-        391.7
-      ],
-      "mode": "1p",
-      "target": "qwen_uluru",
-      "fov": 36,
-      "zone": "core_five_rooms",
-      "transition": "flash_cut",
-      "subtitle": "[2F蓝室二楼高打低] Gemini-Epsilon(乌鲁鲁) 用 PKM 淘汰 Gemini-Zeta(无名)，舔包暴赚 +1,180,169！ [0.55× 击杀慢放]",
-      "commentary": "2F蓝室二楼高打低 Gemini-Epsilon乌鲁鲁 用 PKM 淘汰 Gemini-Zeta无名，舔包暴赚 +1,180,169！"
-    },
-    {
-      "id": "pro_17_skill_counter",
+      "id": "pro_15_skill_counter",
       "act": "第四幕 · 技能博弈",
       "sim_time": [
-        548.5,
-        556.0
+        240.8,
+        247.2
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
-      "target": "qwen_uluru",
+      "target": "claude_hackclaw",
       "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 在【蓝室一楼拉闸】浇筑速凝水泥掩体，架起PKM蹲守拉闸肥羊！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 在蓝室一楼拉闸浇筑速凝水泥掩体，架起PKM蹲守拉闸肥羊！"
+      "subtitle": "Gemini-Beta(骇爪) 甩出【数据飞刀】命中 Gemini-Delta(红狼)，骇入封锁其全部技能 8.5 秒！",
+      "commentary": "Gemini-Beta骇爪 甩出数据飞刀命中 Gemini-Delta红狼，骇入封锁其全部技能 8.5 秒！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "五甲被打碎了！甩闪光器封路，赶紧拉远修甲！"
+    },
+    {
+      "id": "pro_16_kill",
+      "act": "第三幕 · 破甲淘汰",
+      "sim_time": [
+        271.4,
+        275.3
+      ],
+      "time_scale": 0.55,
+      "slowmo_window": [
+        273.0,
+        274.2
+      ],
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 36,
+      "zone": "core_five_rooms",
+      "transition": "flash_cut",
+      "subtitle": "Gemini-Beta(骇爪) 用 SR25 淘汰 Gemini-Delta(红狼)，舔包暴赚 +716,767！ [0.55× 慢放]",
+      "commentary": "Gemini-Beta骇爪 用 SR25 淘汰 Gemini-Delta红狼，舔包暴赚 716,767！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "屏蔽区靠破译器扫老六轨迹，静步摸上总裁四楼搜大红架高台。"
+    },
+    {
+      "id": "pro_17_red_inspect",
+      "act": "欧皇检视 · 绝世大红",
+      "sim_time": [
+        500.7,
+        504.4
+      ],
+      "time_scale": 0.85,
+      "mode": "1p",
+      "target": "claude_hackclaw",
+      "fov": 42,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "✨ 1P双手检视大红 · Gemini-Beta(骇爪) 摸出大红【军用电台】(+1,139,806 · 双手检视后秒锁3×3安全箱)！",
+      "commentary": "Gemini-Beta骇爪 摸出大红军用电台1,139,806  双手检视后秒锁3×3安全箱！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "屏蔽区靠破译器扫老六轨迹，静步摸上总裁四楼搜大红架高台。"
     },
     {
       "id": "pro_18_extract_ok",
       "act": "第五幕 · 极限撤离",
       "sim_time": [
-        865.0,
-        872.5
+        601.3,
+        607.7
+      ],
+      "time_scale": 1.0,
+      "mode": "3p_follow",
+      "target": "doubao_stinger",
+      "fov": 54,
+      "zone": "core_five_rooms",
+      "transition": "stinger_cut",
+      "subtitle": "Gemini-Eta(蜂医) 铺长烟抢走绝密唯一丢包撤名额（弃包 -1,079,636，稳带 1,467,680 哈夫币离场）！",
+      "commentary": "Gemini-Eta蜂医 铺长烟抢走绝密唯一丢包撤名额（弃包 -1,079,636，稳带 1,467,680 哈夫币离场）！",
+      "radio_speaker": "doubao_stinger",
+      "radio_line": "九分钟一到铺长烟直冲试车间，抢走全场唯一丢包撤名额！"
+    },
+    {
+      "id": "pro_19_extract_ok",
+      "act": "第五幕 · 极限撤离",
+      "sim_time": [
+        878.3,
+        882.0
       ],
       "time_scale": 1.0,
       "mode": "3p_follow",
@@ -309,40 +366,10 @@
       "fov": 54,
       "zone": "core_five_rooms",
       "transition": "stinger_cut",
-      "subtitle": "Gemini-Beta(骇爪) 乘双闸直升机满包撤离！总收益 3,496,088 哈夫币！",
-      "commentary": "Gemini-Beta骇爪 乘双闸直升机满包撤离！总收益 3,496,088 哈夫币！"
-    },
-    {
-      "id": "pro_19_ascension_bait",
-      "act": "第六幕 · 飞升终局",
-      "sim_time": [
-        984.0,
-        991.5
-      ],
-      "time_scale": 1.0,
-      "mode": "free_spline",
-      "target": "qwen_uluru",
-      "fov": 54,
-      "zone": "launch_bridge",
-      "transition": "stinger_cut",
-      "subtitle": "全图震屏阳谋！Gemini-Epsilon(乌鲁鲁) 假接飞升不开电脑，爬上4.5m大桥集装箱顶架机枪+巡飞弹钓鱼！",
-      "commentary": "全图震屏阳谋！Gemini-Epsilon乌鲁鲁 假接飞升不开电脑，爬上4.5m大桥集装箱顶架机枪+巡飞弹钓鱼！"
-    },
-    {
-      "id": "pro_20_extract_ok",
-      "act": "第六幕 · 飞升终局",
-      "sim_time": [
-        1284.0,
-        1288.5
-      ],
-      "time_scale": 1.0,
-      "mode": "rocket_cinematic",
-      "target": "qwen_uluru",
-      "fov": 54,
-      "zone": "launch_bridge",
-      "transition": "stinger_cut",
-      "subtitle": "Gemini-Epsilon(乌鲁鲁) 搭乘飞升火箭极限升空撤离！总收益 11,917,653 哈夫币！",
-      "commentary": "Gemini-Epsilon乌鲁鲁 搭乘飞升火箭极限升空撤离！总收益 11,917,653 哈夫币！"
+      "subtitle": "Gemini-Beta(骇爪) 乘双闸直升机满包撤离！总收益 5,737,775 哈夫币！",
+      "commentary": "Gemini-Beta骇爪 乘双闸直升机满包撤离！总收益 5,737,775 哈夫币！",
+      "radio_speaker": "claude_hackclaw",
+      "radio_line": "五十万满改枪绝不丢包，大招排清蓝室闸点老六再拉闸等飞机。"
     }
   ]
 }
